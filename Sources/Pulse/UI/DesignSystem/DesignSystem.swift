@@ -166,6 +166,8 @@ enum PulseColor {
 /// inner = outer − inset).
 enum Layout {
     static let panelWidth: CGFloat = 360
+    /// Scrollable overview rail listing every enabled provider and account.
+    static let overviewRailWidth: CGFloat = 252
     /// System stats sidebar. Narrower than a provider column: it carries small
     /// numbers and a sparkline, not charts and tables, and a full-width one
     /// would compete with the providers it is meant to sit beside.

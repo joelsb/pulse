@@ -28,6 +28,7 @@ struct PanelRootView: View {
 
     @State private var slideDirection: CGFloat = 0
     @State private var cardsHeight: CGFloat = 400
+    @State private var railHeight: CGFloat = 400
 
     private var settings: SettingsStore { environment.settings }
     private var store: UsageStore { environment.store }
@@ -102,8 +103,8 @@ struct PanelRootView: View {
         }
     }
 
-    /// Panel width: the optional stats sidebar, plus one column, or N columns
-    /// and the gaps between them.
+    /// Panel width: the optional stats sidebar, plus either the overview rail
+    /// + inspector (multi-account) or a single column (tabbed / single account).
     private var contentWidth: CGFloat {
         if isSimple, hasTabs {
             let count = CGFloat(glanceColumns.count)
@@ -111,8 +112,8 @@ struct PanelRootView: View {
                 + 2 * Layout.panelPadding + systemWidth
         }
         guard hasTabs, isColumns else { return Layout.panelWidth + systemWidth }
-        let count = CGFloat(columns.count)
-        return count * columnWidth + (count - 1) * Layout.cardGap + 2 * Layout.panelPadding + systemWidth
+        return Layout.overviewRailWidth + Layout.cardGap + columnWidth
+            + 2 * Layout.panelPadding + systemWidth
     }
 
     /// Origin-aware enter/exit: grows out of the status item (scale anchored
@@ -228,49 +229,66 @@ struct PanelRootView: View {
         }
     }
 
-    /// Side-by-side layout: every enabled provider gets its own full column,
-    /// each with the header the tab bar would otherwise carry. One shared
-    /// scroll view so the columns stay row-aligned as they grow.
+    /// Overview rail + focused inspector: every enabled provider and account
+    /// lives in the vertically scrollable middle rail (never dropped when
+    /// accounts exceed screen width), and selecting any row focuses its full
+    /// detail stack on the right.
     private var columnArea: some View {
         let chromeHeight: CGFloat = 172 // footer + bottom bar + paddings
         let budget = max(state.maxPanelHeight - chromeHeight, 240)
+        let areaHeight = min(max(railHeight, cardsHeight), budget)
 
-        return ScrollView {
-            HStack(alignment: .top, spacing: Layout.cardGap) {
-                ForEach(columns) { provider in
-                    VStack(spacing: Layout.cardGap) {
-                        ProviderColumnHeader(
-                            name: environment.displayName(for: provider),
-                            accent: PulseColor.accent(provider),
-                            isActive: provider == selection,
-                            select: { withAnimation(Motion.tabPill) { settings.selectedTab = provider } },
-                            open: {
-                                environment.openProvider(provider)
-                                onClose()
-                            }
-                        )
-
-                        ProviderDetailView(
-                            descriptor: environment.displayDescriptor(for: provider),
-                            record: store.record(for: provider),
-                            settings: settings,
-                            retry: { environment.scheduler.refreshAll() },
-                            openSettings: onOpenSettings
-                        )
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: columnWidth)
+        return HStack(alignment: .top, spacing: Layout.cardGap) {
+            ScrollView {
+                ProviderOverviewRail(
+                    providers: tabs,
+                    selection: selection,
+                    environment: environment,
+                    store: store,
+                    settings: settings,
+                    select: { select($0, keyboard: false) }
+                )
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    railHeight = height
                 }
             }
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-                cardsHeight = height
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.automatic)
+            .frame(width: Layout.overviewRailWidth, height: areaHeight)
+            .animation(nil, value: railHeight)
+
+            VStack(spacing: Layout.cardGap) {
+                ProviderColumnHeader(
+                    name: environment.displayName(for: selection),
+                    accent: PulseColor.accent(selection),
+                    isActive: true,
+                    select: {},
+                    open: {
+                        environment.openProvider(selection)
+                        onClose()
+                    }
+                )
+
+                ScrollView {
+                    ProviderDetailView(
+                        descriptor: environment.displayDescriptor(for: selection),
+                        record: store.record(for: selection),
+                        settings: settings,
+                        retry: { environment.scheduler.refreshAll() },
+                        openSettings: onOpenSettings
+                    )
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                        cardsHeight = height + Layout.tabBarHeight + Layout.cardGap
+                    }
+                    .id(selection)
+                    .transition(tabTransition)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.never)
             }
+            .frame(width: columnWidth, height: areaHeight)
+            .animation(nil, value: cardsHeight)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.never)
-        .frame(height: min(cardsHeight, budget))
-        .animation(nil, value: cardsHeight)
     }
 
     private var cardArea: some View {
@@ -340,7 +358,9 @@ struct PanelRootView: View {
             Button("") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: .command)
             Button("") { cycleTab(1) }.keyboardShortcut(.rightArrow, modifiers: [])
             Button("") { cycleTab(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
-            ForEach(Array(tabs.prefix(4).enumerated()), id: \.offset) { index, id in
+            Button("") { cycleTab(1) }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("") { cycleTab(-1) }.keyboardShortcut(.upArrow, modifiers: [])
+            ForEach(Array(tabs.prefix(9).enumerated()), id: \.offset) { index, id in
                 Button("") { select(id, keyboard: true) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
