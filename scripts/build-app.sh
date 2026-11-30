@@ -6,6 +6,9 @@
 #   ./scripts/build-app.sh            build dist/Pulse.app (ad-hoc signed)
 #   ./scripts/build-app.sh --install  build + install to /Applications/Pulse.app
 #   ./scripts/build-app.sh --run      build + open dist/Pulse.app
+#   ./scripts/build-app.sh --update-binary  swap the release binary + resource bundle
+#                                      into an existing /Applications/Pulse.app,
+#                                      re-sign ad-hoc and relaunch (no bundle rebuild)
 #   ./scripts/build-app.sh --package  build + create dist/Byte-Pulse.dmg (release asset)
 #   ./scripts/build-app.sh --notarize build + notarize + staple the .app and .dmg
 #                                      (implies --package; needs a Developer ID)
@@ -107,21 +110,62 @@ ICON_SRC="${SCRIPT_DIR}/make-icon.swift"
 # ---------------------------------------------------------------- arguments
 
 DO_INSTALL=0
+DO_UPDATE_BINARY=0
 DO_RUN=0
 DO_PACKAGE=0
 NOTARIZE=0
 for arg in "$@"; do
     case "$arg" in
         --install)  DO_INSTALL=1 ;;
+        --update-binary) DO_UPDATE_BINARY=1 ;;
         --run)      DO_RUN=1 ;;
         --package)  DO_PACKAGE=1 ;;
         --notarize) NOTARIZE=1; DO_PACKAGE=1 ;;
         -h|--help)
             sed -n '2,/^$/p' "${SCRIPT_DIR}/build-app.sh" | sed 's/^# \{0,1\}//'
             trap - EXIT; exit 0 ;;
-        *) die "unknown argument: ${arg} (use --install, --run, --package, or --notarize)" ;;
+        *) die "unknown argument: ${arg} (use --install, --update-binary, --run, --package, or --notarize)" ;;
     esac
 done
+
+# ---------------------------------------------------------------- --update-binary
+
+# Updates an installed /Applications/Pulse.app in place: copies over the binary
+# and resource bundle, never deletes the bundle.
+if [ "$DO_UPDATE_BINARY" -eq 1 ]; then
+    TARGET="/Applications/${APP_NAME}.app"
+    [ -d "${TARGET}/Contents/MacOS" ] || die "${TARGET} not installed - run --install first"
+    EXISTING_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+        "${TARGET}/Contents/Info.plist" 2> /dev/null || true)"
+    [ "$EXISTING_ID" = "$BUNDLE_ID" ] \
+        || die "refusing to update ${TARGET}: CFBundleIdentifier '${EXISTING_ID:-<unreadable>}' is not ${BUNDLE_ID}"
+
+    step "swift build -c release --product ${APP_NAME}"
+    swift build -c release --product "$APP_NAME"
+    BIN_DIR="$(swift build -c release --product "$APP_NAME" --show-bin-path)"
+    [ -x "${BIN_DIR}/${APP_NAME}" ] || die "built binary not found at ${BIN_DIR}/${APP_NAME}"
+
+    step "stopping running ${APP_NAME}"
+    pkill -x "$APP_NAME" || true
+    sleep 0.5
+
+    cp "${BIN_DIR}/${APP_NAME}" "${TARGET}/Contents/MacOS/${APP_NAME}"
+    chmod 755 "${TARGET}/Contents/MacOS/${APP_NAME}"
+    if [ -d "${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle" ]; then
+        ditto "${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle" \
+            "${TARGET}/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
+    fi
+    ok "binary + resource bundle copied into ${TARGET}"
+
+    codesign --force --sign - "$TARGET"
+    codesign --verify --strict "$TARGET" || die "codesign verification failed"
+    ok "re-signed ad-hoc"
+
+    open -a "$TARGET"
+    ok "relaunched ${TARGET}"
+    trap - EXIT
+    exit 0
+fi
 
 if [ "$NOTARIZE" -eq 1 ] && [ "$SIGN_IDENTITY" = "-" ]; then
     die "--notarize needs a Developer ID — set SIGN_IDENTITY=\"Developer ID Application: … (TEAMID)\" (see --help)"
@@ -170,7 +214,7 @@ fi
 # ---------------------------------------------------------------- 3. assemble bundle
 
 step "assembling ${APP_BUNDLE#"$REPO_ROOT"/}"
-rm -rf "$APP_BUNDLE"
+rm -rf "dist/${APP_NAME}.app"   # literal dist/ path: cwd is REPO_ROOT
 mkdir -p "${CONTENTS}/MacOS" "${CONTENTS}/Resources"
 
 cp "$BINARY_PATH" "${CONTENTS}/MacOS/${APP_NAME}"
