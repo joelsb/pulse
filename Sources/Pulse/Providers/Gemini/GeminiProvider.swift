@@ -12,7 +12,7 @@ actor GeminiProvider: UsageProvider {
         name: "Gemini",
         shortCode: "GEM",
         appBundleID: nil,
-        webURL: URL(string: "https://antigravity.google")!,
+        webURL: URL(string: "https://antigravity.google.com/u/1/")!,
         setupHint: GeminiProvider.setupHintText
     )
 
