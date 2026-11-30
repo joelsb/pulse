@@ -56,6 +56,22 @@ struct GeminiQuotaAPI: Sendable {
     static let loadCodeAssistURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
     static let retrieveUserQuotaURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")!
     static let windowDuration: TimeInterval = 5 * 3600
+    static let weeklyWindowDuration: TimeInterval = 7 * 24 * 3600
+
+    /// One TSV row returned by `agy -p /usage`.
+    struct UsageSummaryBucket: Sendable, Equatable {
+        var group: String
+        var label: String
+        var remainingPercent: Double
+        var resetsAt: Date?
+
+        var isWeekly: Bool { label.localizedCaseInsensitiveContains("weekly") }
+        var isFiveHour: Bool {
+            label.localizedCaseInsensitiveContains("five hour")
+                || label.localizedCaseInsensitiveContains("5-hour")
+                || label.localizedCaseInsensitiveContains("5h")
+        }
+    }
 
     private let transport: any GeminiTransport
 
@@ -220,6 +236,94 @@ struct GeminiQuotaAPI: Sendable {
         }
         guard let base else { return isWorkspace ? "Workspace" : nil }
         return isWorkspace ? "\(base) (Workspace)" : base
+    }
+
+    /// Parses TSV output from `agy -p /usage`:
+    /// `<group>\t<label>\t<percent>%\t<iso8601>`.
+    /// Drops Unix-epoch sentinel timestamps (`1970-01-01T00:00:00Z`) that `agy`
+    /// emits for untouched 100% pools.
+    static func parseUsageSummary(_ output: String) -> [UsageSummaryBucket] {
+        output
+            .split(whereSeparator: \.isNewline)
+            .compactMap { rawLine -> UsageSummaryBucket? in
+                let cols = rawLine.split(separator: "\t", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                guard cols.count >= 3, !cols[0].isEmpty, !cols[1].isEmpty else { return nil }
+                let pctString = cols[2].replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
+                guard let remaining = Double(pctString), remaining.isFinite else { return nil }
+                let parsedDate = cols.count >= 4 ? parseISO(cols[3]) : nil
+                let resetsAt = parsedDate.flatMap { $0.timeIntervalSince1970 > 86_400 ? $0 : nil }
+                return UsageSummaryBucket(
+                    group: cols[0],
+                    label: cols[1],
+                    remainingPercent: max(0, min(100, remaining)),
+                    resetsAt: resetsAt
+                )
+            }
+    }
+
+    /// Maps `agy -p /usage` buckets into Pulse's primary (5h), secondary
+    /// (Weekly), and extra (other model groups such as Claude & GPT) windows.
+    static func summaryWindows(
+        from buckets: [UsageSummaryBucket]
+    ) -> (primary: LimitWindow?, secondary: LimitWindow?, extras: [LimitWindow]) {
+        guard !buckets.isEmpty else { return (nil, nil, []) }
+
+        let primaryGroup = buckets.first(where: { $0.group.localizedCaseInsensitiveContains("gemini") })?.group
+            ?? buckets[0].group
+
+        var primary: LimitWindow?
+        var secondary: LimitWindow?
+        var extras: [LimitWindow] = []
+
+        for bucket in buckets {
+            let utilization = max(0, min(100, 100 - bucket.remainingPercent))
+            let duration: TimeInterval? = bucket.isWeekly
+                ? weeklyWindowDuration
+                : (bucket.isFiveHour ? windowDuration : nil)
+
+            if bucket.group == primaryGroup {
+                if bucket.isFiveHour, primary == nil {
+                    primary = LimitWindow(
+                        id: "session",
+                        title: "5-Hour Session",
+                        systemImage: "gauge",
+                        utilization: utilization,
+                        resetsAt: bucket.resetsAt,
+                        windowDuration: duration,
+                        detail: bucket.group
+                    )
+                    continue
+                }
+                if bucket.isWeekly, secondary == nil {
+                    secondary = LimitWindow(
+                        id: "weekly",
+                        title: "Weekly",
+                        systemImage: "calendar",
+                        utilization: utilization,
+                        resetsAt: bucket.resetsAt,
+                        windowDuration: duration,
+                        detail: bucket.group
+                    )
+                    continue
+                }
+            }
+
+            let slug = bucket.group.lowercased()
+                .replacingOccurrences(of: " ", with: "-")
+            let suffix = bucket.isWeekly ? "weekly" : (bucket.isFiveHour ? "5h" : "quota")
+            let shortWindow = bucket.isWeekly ? "Weekly" : (bucket.isFiveHour ? "5h" : bucket.label)
+            extras.append(LimitWindow(
+                id: "summary.\(slug).\(suffix)",
+                title: "\(bucket.group) (\(shortWindow))",
+                systemImage: bucket.isWeekly ? "calendar" : "gauge",
+                utilization: utilization,
+                resetsAt: bucket.resetsAt,
+                windowDuration: duration
+            ))
+        }
+
+        return (primary, secondary, extras)
     }
 
     /// RFC3339/ISO-8601 with or without fractional seconds.

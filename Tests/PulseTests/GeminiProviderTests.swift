@@ -469,4 +469,33 @@ struct GeminiFetchTests {
             _ = try await provider.fetch()
         }
     }
+
+    @Test func usageSummaryPopulatesPrimary5hAndSecondaryWeeklyAndDropsEpochReset() async throws {
+        let tsv = """
+        Gemini Models\tWeekly Limit Remaining\t82%\t2026-12-07T12:43:40Z
+        Gemini Models\tFive Hour Limit Remaining\t51%\t2026-11-30T22:43:40Z
+        Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z
+        Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z
+        """
+        let provider = GeminiProvider(
+            transport: GeminiRoutingTransport(routes: [
+                ":loadCodeAssist": (200, Data(#"{"paidTier":{"name":"Google AI Pro"},"cloudaicompanionProject":"p"}"#.utf8)),
+                ":retrieveUserQuota": (200, Data(#"{"buckets":[{"modelId":"gemini-2.5-flash","remainingFraction":0.51,"resetTime":"2026-11-30T22:43:40Z"}]}"#.utf8)),
+            ]),
+            keychainExists: { true },
+            readKeychain: { makeAgyPayload() },
+            fetchUsageSummary: { tsv }
+        )
+        let snapshot = try await provider.fetch()
+        #expect(snapshot.primary?.title == "5-Hour Session")
+        #expect(snapshot.primary?.utilization == 49)
+        #expect(snapshot.primary?.windowDuration == 5 * 3600)
+        #expect(snapshot.secondary?.title == "Weekly")
+        #expect(snapshot.secondary?.utilization == 18)
+        #expect(snapshot.secondary?.windowDuration == 7 * 24 * 3600)
+        #expect(snapshot.secondary?.resetsAt != nil)
+        let claudeWeekly = snapshot.extraWindows.first { $0.id == "summary.claude-and-gpt-models.weekly" }
+        #expect(claudeWeekly?.utilization == 0)
+        #expect(claudeWeekly?.resetsAt == nil)
+    }
 }
