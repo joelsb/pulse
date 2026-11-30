@@ -9,8 +9,7 @@ enum StatusBarGaugeLayout {
     static let barWidth: CGFloat = 6
     static let barHeight: CGFloat = 20
     static let barSpacing: CGFloat = 1.5
-    static let badgeDiameter: CGFloat = 10.5
-    static let badgeFontSize: CGFloat = 8.5
+    static let badgeFontSize: CGFloat = 11.0
 
     static let itemWidth: CGFloat = logoBoxWidth + logoToBarsGap + barWidth * 2 + barSpacing
     static let pillHeight: CGFloat = 24
@@ -160,7 +159,7 @@ struct ProviderCompactGaugeView: View {
                     .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight, alignment: .center)
 
                 if let accountBadge {
-                    bottomLeftCircleBadge(accountBadge, isDark: isDark)
+                    bottomLeftLetterBadge(accountBadge)
                 }
             }
             .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight)
@@ -204,22 +203,26 @@ struct ProviderCompactGaugeView: View {
         .frame(width: barWidth, height: barHeight)
     }
 
-    /// Small high-contrast circle tucked in the bottom-left corner of the logo.
-    private func bottomLeftCircleBadge(_ label: String, isDark: Bool) -> some View {
-        let bg: Color = isDark ? Color.white.opacity(0.95) : Color.black.opacity(0.88)
-        let fg: Color = isDark ? .black : .white
-        let halo: Color = isDark ? Color.black.opacity(0.85) : Color.white.opacity(0.92)
-        let d = StatusBarGaugeLayout.badgeDiameter
-        return Text(label)
-            .font(.system(size: StatusBarGaugeLayout.badgeFontSize, weight: .heavy, design: .rounded))
-            .foregroundStyle(fg)
-            .frame(width: d, height: d)
-            .background(
-                Circle()
-                    .fill(bg)
-                    .overlay(Circle().stroke(halo, lineWidth: 1.0))
-            )
-            .offset(x: -1.5, y: 0.5)
+    /// Crisp white account initial with a 1pt black outline tucked in the
+    /// bottom-left corner of the logo (no circle background).
+    private func bottomLeftLetterBadge(_ label: String) -> some View {
+        let font = Font.system(size: StatusBarGaugeLayout.badgeFontSize, weight: .heavy, design: .rounded)
+        let offsets: [(CGFloat, CGFloat)] = [
+            (-1, 0), (1, 0), (0, -1), (0, 1),
+            (-0.75, -0.75), (0.75, -0.75), (-0.75, 0.75), (0.75, 0.75)
+        ]
+        return ZStack {
+            ForEach(0..<offsets.count, id: \.self) { i in
+                Text(label)
+                    .font(font)
+                    .foregroundStyle(Color.black)
+                    .offset(x: offsets[i].0, y: offsets[i].1)
+            }
+            Text(label)
+                .font(font)
+                .foregroundStyle(Color.white)
+        }
+        .offset(x: -1.5, y: 1.5)
     }
 }
 
