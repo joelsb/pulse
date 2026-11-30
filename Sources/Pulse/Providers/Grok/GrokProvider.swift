@@ -56,8 +56,12 @@ actor GrokProvider: UsageProvider {
         let fallbackEmail = await auth.accountLabel()
         snapshot.accountLabel = user?.email ?? fallbackEmail
 
-        if let primary = GrokBillingAPI.primaryWindow(from: billing) {
-            snapshot.primary = primary
+        if let window = GrokBillingAPI.primaryWindow(from: billing) {
+            if window.id == "weekly" || window.id == "monthly" {
+                snapshot.secondary = window
+            } else {
+                snapshot.primary = window
+            }
         } else {
             snapshot.statusNotes.append("No usage data yet")
         }

@@ -81,10 +81,11 @@ struct GrokProviderTests {
         #expect(snapshot.providerID == .grok)
         #expect(snapshot.plan == "SuperGrok Lite")
         #expect(snapshot.accountLabel == "joel@datainnovation.io")
-        #expect(snapshot.primary?.title == "Weekly")
-        #expect(snapshot.primary?.utilization == 34.5)
-        #expect(snapshot.primary?.windowDuration == 7 * 24 * 3600)
-        #expect(snapshot.primary?.resetsAt != nil)
+        #expect(snapshot.primary == nil)
+        #expect(snapshot.secondary?.title == "Weekly")
+        #expect(snapshot.secondary?.utilization == 34.5)
+        #expect(snapshot.secondary?.windowDuration == 7 * 24 * 3600)
+        #expect(snapshot.secondary?.resetsAt != nil)
     }
 
     @Test func omittedCreditUsagePercentDefaultsToZeroForUnifiedBilling() async throws {
@@ -128,6 +129,7 @@ struct GrokProviderTests {
 
         let provider = GrokProvider(transport: transport, grokDirectory: dir)
         let snapshot = try await provider.fetch()
-        #expect(snapshot.primary?.utilization == 12)
+        #expect(snapshot.primary == nil)
+        #expect(snapshot.secondary?.utilization == 12)
     }
 }
