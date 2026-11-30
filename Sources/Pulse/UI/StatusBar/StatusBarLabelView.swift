@@ -14,7 +14,7 @@ enum StatusBarGaugeLayout {
     static let itemWidth: CGFloat = logoBoxWidth + logoToBarsGap + barWidth * 2 + barSpacing
     static let pillHeight: CGFloat = 24
     static let itemSpacing: CGFloat = 4
-    static let horizontalPadding: CGFloat = 8
+    static let horizontalPadding: CGFloat = 2
 
     /// Capital first letter of the account's name ("elara" -> "E"); a raw id
     /// like "claudeAccount.elara" uses the part after the dot.
