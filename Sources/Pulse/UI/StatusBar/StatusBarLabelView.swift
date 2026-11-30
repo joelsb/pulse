@@ -114,16 +114,6 @@ struct StatusBarLabelView: View {
         }
         .padding(.horizontal, StatusBarGaugeLayout.horizontalPadding)
         .frame(height: StatusBarGaugeLayout.pillHeight)
-        .background {
-            if settings.menuBarStyle != .icon && !activeProviders.isEmpty {
-                Capsule(style: .continuous)
-                    .fill(Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0, opacity: 0.94))
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.6)
-                    )
-            }
-        }
         .fixedSize()
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
             onWidthChange(width)
@@ -147,6 +137,8 @@ struct ProviderCompactGaugeView: View {
     let record: ProviderRecord
     var direction: SettingsStore.GaugeDirection = .remaining
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var fiveHourUtilization: Double? { record.snapshot?.primary?.utilization }
     private var weeklyUtilization: Double? { record.snapshot?.secondary?.utilization }
 
@@ -157,34 +149,35 @@ struct ProviderCompactGaugeView: View {
     }
 
     var body: some View {
+        let isDark = colorScheme == .dark
         let logo = StatusBarGaugeLayout.logoSize
 
         HStack(spacing: StatusBarGaugeLayout.logoToBarsGap) {
             ZStack(alignment: .bottomLeading) {
                 ProviderBrandGlyph(family: ProviderBrandFamily(providerID: id))
-                    .fill(Color.white.opacity(0.96), style: FillStyle(eoFill: true))
+                    .fill(.primary, style: FillStyle(eoFill: true))
                     .frame(width: logo, height: logo)
                     .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight, alignment: .center)
 
                 if let accountBadge {
-                    bottomLeftCircleBadge(accountBadge)
+                    bottomLeftCircleBadge(accountBadge, isDark: isDark)
                 }
             }
             .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight)
 
             HStack(spacing: StatusBarGaugeLayout.barSpacing) {
-                verticalBar(utilization: fiveHourUtilization)
-                verticalBar(utilization: weeklyUtilization)
+                verticalBar(utilization: fiveHourUtilization, isDark: isDark)
+                verticalBar(utilization: weeklyUtilization, isDark: isDark)
             }
         }
         .frame(width: StatusBarGaugeLayout.itemWidth, height: StatusBarGaugeLayout.pillHeight)
         .opacity(record.isStale ? 0.72 : 1)
     }
 
-    private func verticalBar(utilization: Double?) -> some View {
+    private func verticalBar(utilization: Double?, isDark: Bool) -> some View {
         let barWidth = StatusBarGaugeLayout.barWidth
         let barHeight = StatusBarGaugeLayout.barHeight
-        let trackColor = Color.white.opacity(0.20)
+        let trackColor = isDark ? Color.white.opacity(0.20) : Color.black.opacity(0.16)
 
         return ZStack(alignment: .bottom) {
             if let u = utilization {
@@ -211,12 +204,11 @@ struct ProviderCompactGaugeView: View {
         .frame(width: barWidth, height: barHeight)
     }
 
-    /// Small high-contrast circle tucked in the bottom-left corner of the logo
-    /// inside the obsidian pill.
-    private func bottomLeftCircleBadge(_ label: String) -> some View {
-        let bg = Color.white.opacity(0.96)
-        let fg = Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
-        let halo = Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0, opacity: 0.92)
+    /// Small high-contrast circle tucked in the bottom-left corner of the logo.
+    private func bottomLeftCircleBadge(_ label: String, isDark: Bool) -> some View {
+        let bg: Color = isDark ? Color.white.opacity(0.95) : Color.black.opacity(0.88)
+        let fg: Color = isDark ? .black : .white
+        let halo: Color = isDark ? Color.black.opacity(0.85) : Color.white.opacity(0.92)
         let d = StatusBarGaugeLayout.badgeDiameter
         return Text(label)
             .font(.system(size: StatusBarGaugeLayout.badgeFontSize, weight: .heavy, design: .rounded))
