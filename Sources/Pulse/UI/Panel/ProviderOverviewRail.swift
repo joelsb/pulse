@@ -65,6 +65,7 @@ struct ProviderOverviewRail: View {
         case .cursor: return "Cursor"
         case .copilot: return "Copilot"
         case .gemini: return "Gemini"
+        case .grok: return "Grok"
         default: return id.rawValue.capitalized
         }
     }

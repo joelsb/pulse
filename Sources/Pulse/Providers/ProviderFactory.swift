@@ -51,6 +51,7 @@ enum ProviderFactory {
                 CursorProvider(),
                 CopilotProvider(),
                 GeminiProvider(),
+                GrokProvider(),
             ]
     }
 }

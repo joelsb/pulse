@@ -113,6 +113,8 @@ enum PulseColor {
             return Color(red: 0x6E / 255, green: 0x40 / 255, blue: 0xC9 / 255)
         case .gemini:
             return Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255)
+        case .grok:
+            return Color(red: 0x14 / 255, green: 0xB8 / 255, blue: 0xA6 / 255)
         default:
             return Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
         }

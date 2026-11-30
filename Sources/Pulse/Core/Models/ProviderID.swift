@@ -29,10 +29,11 @@ struct ProviderID: RawRepresentable, Codable, Sendable, Hashable, Identifiable, 
     static let cursor = ProviderID(rawValue: "cursor")
     static let copilot = ProviderID(rawValue: "copilot")
     static let gemini = ProviderID(rawValue: "gemini")
+    static let grok = ProviderID(rawValue: "grok")
 
     /// Providers that always exist, in canonical display order. Discovered
     /// Claude accounts are spliced in after `.claude` by the registry.
-    static let builtIns: [ProviderID] = [.claude, .codex, .cursor, .copilot, .gemini]
+    static let builtIns: [ProviderID] = [.claude, .codex, .cursor, .copilot, .gemini, .grok]
 
     /// Every provider currently known, in display order. Backed by
     /// `ProviderRegistry`, which is populated once at launch.
