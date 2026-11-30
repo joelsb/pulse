@@ -152,14 +152,14 @@ struct ProviderCompactGaugeView: View {
         let logo = StatusBarGaugeLayout.logoSize
 
         HStack(spacing: StatusBarGaugeLayout.logoToBarsGap) {
-            ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: .bottomTrailing) {
                 ProviderBrandGlyph(family: ProviderBrandFamily(providerID: id))
                     .fill(.primary, style: FillStyle(eoFill: true))
                     .frame(width: logo, height: logo)
                     .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight, alignment: .center)
 
                 if let accountBadge {
-                    bottomLeftLetterBadge(accountBadge)
+                    bottomRightLetterBadge(accountBadge)
                 }
             }
             .frame(width: StatusBarGaugeLayout.logoBoxWidth, height: StatusBarGaugeLayout.barHeight)
@@ -204,8 +204,8 @@ struct ProviderCompactGaugeView: View {
     }
 
     /// Crisp white account initial with a 1pt black outline tucked in the
-    /// bottom-left corner of the logo (no circle background).
-    private func bottomLeftLetterBadge(_ label: String) -> some View {
+    /// bottom-right corner of the logo (no circle background).
+    private func bottomRightLetterBadge(_ label: String) -> some View {
         let font = Font.system(size: StatusBarGaugeLayout.badgeFontSize, weight: .heavy, design: .rounded)
         let offsets: [(CGFloat, CGFloat)] = [
             (-1, 0), (1, 0), (0, -1), (0, 1),
@@ -222,7 +222,7 @@ struct ProviderCompactGaugeView: View {
                 .font(font)
                 .foregroundStyle(Color.white)
         }
-        .offset(x: -1.5, y: 1.5)
+        .offset(x: 1.5, y: 1.5)
     }
 }
 
