@@ -9,7 +9,7 @@ enum StatusBarGaugeLayout {
     static let barWidth: CGFloat = 6
     static let barHeight: CGFloat = 20
     static let barSpacing: CGFloat = 1.5
-    static let badgeFontSize: CGFloat = 11.0
+    static let badgeFontSize: CGFloat = 12.0
 
     static let itemWidth: CGFloat = logoBoxWidth + logoToBarsGap + barWidth * 2 + barSpacing
     static let pillHeight: CGFloat = 24
