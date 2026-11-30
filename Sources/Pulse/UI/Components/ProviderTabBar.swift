@@ -12,9 +12,10 @@ struct ProviderTabBar: View {
     @State private var hovered: ProviderID?
 
     var body: some View {
+        let badges = ProviderBrandBadge.accountBadges(for: providers)
         HStack(spacing: 0) {
             ForEach(providers) { provider in
-                segment(for: provider)
+                segment(for: provider, accountNumber: badges[provider])
             }
         }
         .padding(2)
@@ -24,16 +25,14 @@ struct ProviderTabBar: View {
         .frame(height: Layout.tabBarHeight)
     }
 
-    private func segment(for provider: ProviderID) -> some View {
+    private func segment(for provider: ProviderID, accountNumber: Int?) -> some View {
         let isActive = provider == selection
         return Button {
             withAnimation(Motion.tabPill) { selection = provider }
         } label: {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(PulseColor.accent(provider))
-                    .frame(width: 5, height: 5)
-                    .opacity(isActive ? 1 : 0.55)
+            HStack(spacing: 5) {
+                ProviderBrandLogoView(id: provider, accountNumber: accountNumber, size: 12)
+                    .opacity(isActive ? 1 : 0.65)
                 Text(names(provider))
                     .font(Typo.tabLabel)
                     .foregroundStyle(

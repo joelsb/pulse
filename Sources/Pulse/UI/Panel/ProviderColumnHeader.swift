@@ -8,8 +8,9 @@ import SwiftUI
 /// at once. Clicking the name makes that provider the active one, which is
 /// what the bottom bar and the next tabbed session use.
 struct ProviderColumnHeader: View {
+    let providerID: ProviderID
+    var accountNumber: Int? = nil
     let name: String
-    let accent: Color
     let isActive: Bool
     let select: () -> Void
     let open: () -> Void
@@ -18,10 +19,8 @@ struct ProviderColumnHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(accent)
-                .frame(width: 6, height: 6)
-                .opacity(isActive ? 1 : 0.55)
+            ProviderBrandLogoView(id: providerID, accountNumber: accountNumber, size: 14)
+                .opacity(isActive ? 1 : 0.65)
 
             Button(action: select) {
                 Text(name)

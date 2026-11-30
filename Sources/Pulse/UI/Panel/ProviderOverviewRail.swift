@@ -19,6 +19,7 @@ struct ProviderOverviewRail: View {
     let select: (ProviderID) -> Void
 
     var body: some View {
+        let badges = ProviderBrandBadge.accountBadges(for: providers)
         VStack(alignment: .leading, spacing: Layout.cardGap) {
             ForEach(Self.grouped(providers)) { group in
                 VStack(alignment: .leading, spacing: 5) {
@@ -31,6 +32,7 @@ struct ProviderOverviewRail: View {
                     ForEach(group.providers) { id in
                         ProviderOverviewRow(
                             id: id,
+                            accountNumber: badges[id],
                             name: environment.displayName(for: id),
                             record: store.record(for: id),
                             direction: settings.gaugeDirection,
@@ -73,6 +75,7 @@ struct ProviderOverviewRail: View {
 
 private struct ProviderOverviewRow: View {
     let id: ProviderID
+    let accountNumber: Int?
     let name: String
     let record: ProviderRecord
     let direction: SettingsStore.GaugeDirection
@@ -85,9 +88,7 @@ private struct ProviderOverviewRow: View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(PulseColor.accent(id))
-                        .frame(width: 7, height: 7)
+                    ProviderBrandLogoView(id: id, accountNumber: accountNumber, size: 14)
 
                     Text(name)
                         .font(Typo.tabLabel)

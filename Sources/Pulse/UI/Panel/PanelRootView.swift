@@ -193,12 +193,14 @@ struct PanelRootView: View {
     /// manage. If it ever stops fitting, that is a signal the view has grown
     /// past its brief.
     private var glanceArea: some View {
-        HStack(alignment: .top, spacing: Layout.cardGap) {
+        let badges = ProviderBrandBadge.accountBadges(for: glanceColumns)
+        return HStack(alignment: .top, spacing: Layout.cardGap) {
             ForEach(glanceColumns) { provider in
                 VStack(spacing: Layout.cardGap) {
                     ProviderColumnHeader(
+                        providerID: provider,
+                        accountNumber: badges[provider],
                         name: environment.displayName(for: provider),
-                        accent: PulseColor.accent(provider),
                         isActive: provider == selection,
                         select: { withAnimation(Motion.tabPill) { settings.selectedTab = provider } },
                         open: {
@@ -258,9 +260,11 @@ struct PanelRootView: View {
             .animation(nil, value: railHeight)
 
             VStack(spacing: Layout.cardGap) {
+                let badges = ProviderBrandBadge.accountBadges(for: tabs)
                 ProviderColumnHeader(
+                    providerID: selection,
+                    accountNumber: badges[selection],
                     name: environment.displayName(for: selection),
-                    accent: PulseColor.accent(selection),
                     isActive: true,
                     select: {},
                     open: {

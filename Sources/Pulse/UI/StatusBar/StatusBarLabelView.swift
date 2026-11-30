@@ -55,9 +55,11 @@ struct StatusBarLabelView: View {
                     .frame(width: 14, height: 14)
                     .foregroundStyle(.primary)
             } else {
+                let badges = ProviderBrandBadge.accountBadges(for: activeProviders)
                 ForEach(activeProviders) { id in
                     ProviderStatBlock(
-                        code: descriptors[id]?.shortCode ?? id.rawValue.uppercased(),
+                        id: id,
+                        accountNumber: badges[id],
                         record: store.record(for: id),
                         direction: settings.gaugeDirection,
                         secondaryRow: settings.menuBarSecondaryRow
@@ -80,7 +82,8 @@ struct StatusBarLabelView: View {
 }
 
 private struct ProviderStatBlock: View {
-    let code: String
+    let id: ProviderID
+    let accountNumber: Int?
     let record: ProviderRecord
     /// Same setting the panel uses. The menu bar shows the *same* number as
     /// the card behind it, so a reversed panel with a non-reversed menu bar is
@@ -113,8 +116,8 @@ private struct ProviderStatBlock: View {
     private var dotColor: Color { dotColor(for: utilization) }
 
     var body: some View {
-        HStack(spacing: 2.5) {
-            codeColumn
+        HStack(spacing: 3.5) {
+            ProviderBrandLogoView(id: id, accountNumber: accountNumber, size: 13)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 2.5) {
                     Circle()
@@ -161,17 +164,6 @@ private struct ProviderStatBlock: View {
                 .font(Typo.menuBarDelta)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    /// "CLA" rendered as "CL" over "A", matching the reference design.
-    private var codeColumn: some View {
-        VStack(alignment: .leading, spacing: -1) {
-            Text(String(code.prefix(2)))
-            Text(String(code.dropFirst(2)))
-        }
-        .font(Typo.menuBarCode)
-        .tracking(0.5)
-        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
