@@ -8,6 +8,26 @@ private final class ClickThroughHostingView<Content: View>: NSHostingView<Conten
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// Tracks pointer movement over `statusItem.button` without interfering with
+/// clicks so hovering any compact account gauge shows its exact 5h & weekly %.
+@MainActor
+private final class StatusBarHoverTracker: NSObject {
+    var onMove: ((NSPoint) -> Void)?
+    var onExit: (() -> Void)?
+
+    @objc func mouseEntered(with event: NSEvent) {
+        onMove?(event.locationInWindow)
+    }
+
+    @objc func mouseMoved(with event: NSEvent) {
+        onMove?(event.locationInWindow)
+    }
+
+    @objc func mouseExited(with event: NSEvent) {
+        onExit?()
+    }
+}
+
 @MainActor
 final class StatusItemController {
     private let environment: AppEnvironment
@@ -15,6 +35,9 @@ final class StatusItemController {
     private let panelController: PanelController
     private let settingsController: SettingsWindowController
     private let breakdownController: BreakdownWindowController
+    private let hoverTracker = StatusBarHoverTracker()
+    private var hoverPanel: NSPanel?
+    private var hoveredProviderID: ProviderID?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -57,6 +80,97 @@ final class StatusItemController {
         button.target = self
         button.action = #selector(didClickStatusItem)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        hoverTracker.onMove = { [weak self] point in self?.handleHoverMove(windowPoint: point) }
+        hoverTracker.onExit = { [weak self] in self?.hideHoverPill() }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: hoverTracker,
+            userInfo: nil
+        )
+        button.addTrackingArea(area)
+    }
+
+    private func handleHoverMove(windowPoint: NSPoint) {
+        guard let button = statusItem.button,
+              let window = button.window,
+              environment.settings.menuBarStyle != .icon
+        else {
+            hideHoverPill()
+            return
+        }
+        let shown = StatusBarLabelView.menuBarAccounts(
+            selected: environment.settings.visibleMenuBarProviders,
+            store: environment.store,
+            showIdle: environment.settings.showIdleAccounts
+        )
+        let localPoint = button.convert(windowPoint, from: nil)
+        guard let index = StatusBarGaugeLayout.hoveredIndex(atX: localPoint.x, count: shown.count) else {
+            hideHoverPill()
+            return
+        }
+        let providerID = shown[index]
+        let anchorX = StatusBarGaugeLayout.itemCenterX(at: index)
+        let buttonAnchor = NSPoint(x: anchorX, y: 0)
+        let windowAnchor = button.convert(buttonAnchor, to: nil)
+        let screenAnchor = window.convertPoint(toScreen: windowAnchor)
+        showHoverPill(for: providerID, anchorScreenPoint: screenAnchor)
+    }
+
+    private func showHoverPill(for id: ProviderID, anchorScreenPoint: NSPoint) {
+        let content = StatusBarHoverPillView(
+            name: environment.displayName(for: id),
+            record: environment.store.record(for: id),
+            direction: environment.settings.gaugeDirection
+        )
+        let panel: NSPanel
+        if let existing = hoverPanel {
+            panel = existing
+            if let hosting = existing.contentView as? NSHostingView<StatusBarHoverPillView> {
+                hosting.rootView = content
+            } else {
+                let hosting = NSHostingView(rootView: content)
+                hosting.sizingOptions = .intrinsicContentSize
+                panel.contentView = hosting
+            }
+        } else {
+            let p = NSPanel(
+                contentRect: .zero,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .statusBar
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            let hosting = NSHostingView(rootView: content)
+            hosting.sizingOptions = .intrinsicContentSize
+            p.contentView = hosting
+            hoverPanel = p
+            panel = p
+        }
+
+        let size = panel.contentView?.fittingSize ?? CGSize(width: 160, height: 28)
+        let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(anchorScreenPoint) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        var x = anchorScreenPoint.x - size.width * 0.5
+        x = min(max(x, screenFrame.minX + 6), screenFrame.maxX - size.width - 6)
+        let y = anchorScreenPoint.y - size.height - 6
+        panel.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height), display: true)
+        if hoveredProviderID != id || !panel.isVisible {
+            panel.orderFront(nil)
+            hoveredProviderID = id
+        }
+    }
+
+    private func hideHoverPill() {
+        hoveredProviderID = nil
+        hoverPanel?.orderOut(nil)
     }
 
     /// The status button derives its width from its own cell (empty here), so
@@ -110,6 +224,7 @@ final class StatusItemController {
     }
 
     @objc private func didClickStatusItem() {
+        hideHoverPill()
         guard let button = statusItem.button else { return }
         if NSApp.currentEvent?.type == .rightMouseUp {
             showContextMenu()

@@ -1,9 +1,38 @@
 import SwiftUI
 
-/// The menu bar label: one compact two-row block per visible provider —
-/// stacked 2+1 letter code, threshold-colored dot + session %, trend arrow +
-/// delta. Width changes are rare by construction (monospaced digits, fixed
-/// placeholders), so the status item never jitters.
+/// Fixed slot geometry for compact menu-bar split-shard gauges so hit-testing
+/// hovered account icons in `StatusItemController` needs zero layout feedback.
+enum StatusBarGaugeLayout {
+    static let itemSize: CGFloat = 22
+    static let itemSpacing: CGFloat = 5
+    static let horizontalPadding: CGFloat = 5
+
+    static func hoveredIndex(atX x: CGFloat, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        let stride = itemSize + itemSpacing
+        let relative = x - horizontalPadding
+        guard relative >= 0 else { return nil }
+        let index = Int(relative / stride)
+        guard index >= 0, index < count else { return nil }
+        let offsetInSlot = relative - CGFloat(index) * stride
+        guard offsetInSlot <= itemSize + itemSpacing * 0.5 else { return nil }
+        return index
+    }
+
+    static func itemCenterX(at index: Int) -> CGFloat {
+        horizontalPadding + CGFloat(index) * (itemSize + itemSpacing) + itemSize * 0.5
+    }
+
+    static func fillFraction(utilization: Double, direction: SettingsStore.GaugeDirection) -> Double {
+        let displayed = direction.displayValue(utilization: utilization)
+        return min(max(displayed / 100.0, 0.0), 1.0)
+    }
+}
+
+/// The menu bar label: one compact 22×22 split-shard gauge per visible
+/// account — left curved shard for 5-hour limit, right curved shard for weekly
+/// limit, monochrome brand mark in the center, and a circled 6 o'clock `1`/`2`
+/// keystone when a provider has multiple accounts.
 struct StatusBarLabelView: View {
     let store: UsageStore
     let settings: SettingsStore
@@ -13,8 +42,7 @@ struct StatusBarLabelView: View {
     var onWidthChange: (CGFloat) -> Void = { _ in }
     /// The name each account is shown by (Joel's own when set, JSB-112).
     var name: (ProviderID) -> String = { $0.rawValue }
-    /// The status item's tooltip names the shown accounts; the hosted label
-    /// itself is click-through, so the button carries it.
+    /// The status item's fallback tooltip names the shown accounts.
     var onTooltipChange: (String) -> Void = { _ in }
 
     /// Enabled ∩ user-allowed ∩ recently active. Dormant or unconnected
@@ -23,16 +51,14 @@ struct StatusBarLabelView: View {
         Self.menuBarAccounts(selected: settings.visibleMenuBarProviders, store: store, showIdle: settings.showIdleAccounts)
     }
 
-    /// The status item's tooltip: which accounts the blocks belong to, by the
-    /// names Joel gave them (the 3-letter codes stay as they are).
     static func tooltip(shown: [ProviderID], name: (ProviderID) -> String) -> String {
         shown.isEmpty ? "Byte Pulse — AI usage" : "Byte Pulse — " + shown.map(name).joined(separator: ", ")
     }
 
-    /// Selected accounts (Menu icon switch on) that get a block. Normally only
+    /// Selected accounts (Menu icon switch on) that get a gauge. Normally only
     /// recently used ones; with "Show idle accounts" (JSB-112) also those whose
     /// last refresh succeeded with measured limits at zero use. Never an
-    /// account with no data, a failed refresh or a sign-in problem: a block
+    /// account with no data, a failed refresh or a sign-in problem: a gauge
     /// must not show a 0 nobody measured.
     static func menuBarAccounts(selected: [ProviderID], store: UsageStore, showIdle: Bool) -> [ProviderID] {
         selected.filter { id in
@@ -46,7 +72,7 @@ struct StatusBarLabelView: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: StatusBarGaugeLayout.itemSpacing) {
             if settings.menuBarStyle == .icon || activeProviders.isEmpty {
                 Image(nsImage: PulseIcons.byteMark)
                     .renderingMode(.template)
@@ -56,20 +82,20 @@ struct StatusBarLabelView: View {
                     .foregroundStyle(.primary)
             } else {
                 let badges = ProviderBrandBadge.accountBadges(for: activeProviders)
+                let direction: SettingsStore.GaugeDirection = settings.gaugeDirection
                 ForEach(activeProviders) { id in
-                    ProviderStatBlock(
+                    ProviderCompactGaugeView(
                         id: id,
                         accountNumber: badges[id],
                         record: store.record(for: id),
-                        direction: settings.gaugeDirection,
-                        secondaryRow: settings.menuBarSecondaryRow
+                        direction: direction
                     )
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(name(id))
                 }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, StatusBarGaugeLayout.horizontalPadding)
         .fixedSize()
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
             onWidthChange(width)
@@ -81,108 +107,210 @@ struct StatusBarLabelView: View {
     }
 }
 
-private struct ProviderStatBlock: View {
+/// Option B1 compact menu-bar gauge:
+/// - Left curved shard = 5-Hour limit (fills bottom-to-top)
+/// - Right curved shard = Weekly limit (fills bottom-to-top)
+/// - Center = monochrome template brand mark
+/// - 6 o'clock gap = optional `1`/`2` account number inside a small high-contrast
+///   backing circle so it stays readable over colorful photo wallpapers.
+struct ProviderCompactGaugeView: View {
     let id: ProviderID
     let accountNumber: Int?
     let record: ProviderRecord
-    /// Same setting the panel uses. The menu bar shows the *same* number as
-    /// the card behind it, so a reversed panel with a non-reversed menu bar is
-    /// a contradiction the user reads before anything else.
     var direction: SettingsStore.GaugeDirection = .remaining
-    /// Whether the bottom line is the weekly limit or the session trend.
-    var secondaryRow: SettingsStore.MenuBarSecondaryRow = .weekly
 
-    /// Raw utilization, for colour and trend (both always key off consumption).
-    private var utilization: Double? { record.snapshot?.primary?.utilization }
+    @Environment(\.colorScheme) private var colorScheme
 
-    /// The number actually rendered, in the user's chosen direction.
-    private var displayValue: Double? {
-        utilization.map(direction.displayValue(utilization:))
-    }
-
-    /// Raw weekly utilization, when the provider publishes a weekly window.
+    private var fiveHourUtilization: Double? { record.snapshot?.primary?.utilization }
     private var weeklyUtilization: Double? { record.snapshot?.secondary?.utilization }
 
-    private var weeklyDisplayValue: Double? {
-        weeklyUtilization.map(direction.displayValue(utilization:))
-    }
-
-    private func dotColor(for value: Double?) -> Color {
-        guard let value else { return Color.primary.opacity(0.25) }
+    private func arcColor(for utilization: Double?) -> Color {
+        guard let utilization else { return .clear }
         if record.isStale { return PulseColor.warnStrong }
-        return PulseColor.threshold(utilization: value)
+        return PulseColor.threshold(utilization: utilization)
     }
-
-    private var dotColor: Color { dotColor(for: utilization) }
 
     var body: some View {
-        HStack(spacing: 3.5) {
-            ProviderBrandLogoView(id: id, accountNumber: accountNumber, size: 13)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 2.5) {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 5, height: 5)
-                        .animation(Motion.staleTint, value: record.isStale)
-                    Text(displayValue.map(Formatters.percent) ?? "––")
-                        .font(Typo.menuBarValue)
-                        .foregroundStyle(.primary)
-                        .contentTransition(.numericText(value: displayValue ?? 0))
-                        .animation(Motion.numberTick, value: displayValue)
+        let hasBadge = accountNumber != nil
+        let isDark = colorScheme == .dark
+        let trackColor = isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.15)
+        let absentTrackColor = isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.10)
+
+        // Clock angles in degrees where 0° = 12 o'clock, increasing clockwise.
+        // Left shard (5h) sweeps bottom-to-top clockwise; Right shard (Weekly)
+        // sweeps bottom-to-top counter-clockwise.
+        let leftStart: Double = hasBadge ? 212 : 202
+        let leftEnd: Double = hasBadge ? 342 : 338
+        let rightStart: Double = hasBadge ? 148 : 158
+        let rightEnd: Double = hasBadge ? 18 : 22
+
+        ZStack {
+            Canvas { context, size in
+                let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let radius: CGFloat = 9.4
+                let lineWidth: CGFloat = 2.15
+
+                // Left shard (5-Hour)
+                let leftTrack = shardPath(center: center, radius: radius, startDeg: leftStart, endDeg: leftEnd, clockwise: false)
+                if let u = fiveHourUtilization {
+                    context.stroke(leftTrack, with: .color(trackColor), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    let frac = StatusBarGaugeLayout.fillFraction(utilization: u, direction: direction)
+                    if frac <= 0.005 {
+                        context.stroke(
+                            leftTrack,
+                            with: .color(arcColor(for: u).opacity(0.55)),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [1.8, 2.2])
+                        )
+                    } else {
+                        let span = leftEnd - leftStart
+                        let fillEnd = leftStart + span * max(frac, 0.06)
+                        let fillPath = shardPath(center: center, radius: radius, startDeg: leftStart, endDeg: fillEnd, clockwise: false)
+                        context.stroke(fillPath, with: .color(arcColor(for: u)), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    }
+                } else {
+                    context.stroke(
+                        leftTrack,
+                        with: .color(absentTrackColor),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [1.8, 2.2])
+                    )
                 }
-                secondaryLine
+
+                // Right shard (Weekly)
+                let rightTrack = shardPath(center: center, radius: radius, startDeg: rightStart, endDeg: rightEnd, clockwise: true)
+                if let u = weeklyUtilization {
+                    context.stroke(rightTrack, with: .color(trackColor), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    let frac = StatusBarGaugeLayout.fillFraction(utilization: u, direction: direction)
+                    if frac <= 0.005 {
+                        context.stroke(
+                            rightTrack,
+                            with: .color(arcColor(for: u).opacity(0.55)),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [1.8, 2.2])
+                        )
+                    } else {
+                        let span = rightStart - rightEnd
+                        let fillEnd = rightStart - span * max(frac, 0.06)
+                        let fillPath = shardPath(center: center, radius: radius, startDeg: rightStart, endDeg: fillEnd, clockwise: true)
+                        context.stroke(fillPath, with: .color(arcColor(for: u)), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    }
+                } else {
+                    context.stroke(
+                        rightTrack,
+                        with: .color(absentTrackColor),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [1.8, 2.2])
+                    )
+                }
+            }
+            .frame(width: StatusBarGaugeLayout.itemSize, height: StatusBarGaugeLayout.itemSize)
+
+            ProviderBrandGlyph(family: ProviderBrandFamily(providerID: id))
+                .fill(.primary, style: FillStyle(eoFill: true))
+                .frame(width: 10.5, height: 10.5)
+                .offset(y: hasBadge ? -0.8 : 0)
+
+            if let accountNumber {
+                keystoneCircleBadge(accountNumber, isDark: isDark)
             }
         }
+        .frame(width: StatusBarGaugeLayout.itemSize, height: StatusBarGaugeLayout.itemSize)
+        .opacity(record.isStale ? 0.72 : 1)
     }
 
-    @ViewBuilder
-    private var secondaryLine: some View {
-        switch secondaryRow {
-        case .weekly: weeklyRow
-        case .trend: trendRow
-        }
-    }
-
-    /// The 7-day cap, drawn with the same dot + number shape as the session
-    /// line above it so the two read as one column, not two unrelated stats.
-    @ViewBuilder
-    private var weeklyRow: some View {
-        if let weeklyDisplayValue {
-            HStack(spacing: 2.5) {
+    /// Small contrasting circle at 6 o'clock so the account number stays
+    /// crisp over colorful photo wallpapers without covering either arc.
+    private func keystoneCircleBadge(_ number: Int, isDark: Bool) -> some View {
+        let bg: Color = isDark ? Color.white.opacity(0.95) : Color.black.opacity(0.88)
+        let fg: Color = isDark ? .black : .white
+        let halo: Color = isDark ? Color.black.opacity(0.85) : Color.white.opacity(0.92)
+        return Text("\(number)")
+            .font(.system(size: 6.0, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(fg)
+            .frame(width: 8.5, height: 8.5)
+            .background(
                 Circle()
-                    .fill(dotColor(for: weeklyUtilization))
-                    .frame(width: 4, height: 4)
-                    .animation(Motion.staleTint, value: record.isStale)
-                Text(Formatters.percent(weeklyDisplayValue))
-                    .font(Typo.menuBarDelta)
-                    .foregroundStyle(.primary)
-                    .contentTransition(.numericText(value: weeklyDisplayValue))
-                    .animation(Motion.numberTick, value: weeklyDisplayValue)
-            }
-        } else {
-            Text("–")
-                .font(Typo.menuBarDelta)
-                .foregroundStyle(.secondary)
-        }
+                    .fill(bg)
+                    .overlay(Circle().stroke(halo, lineWidth: 1.0))
+            )
+            .offset(y: 8.5)
     }
 
-    @ViewBuilder
-    private var trendRow: some View {
-        if let trend = record.primaryTrend, utilization != nil {
-            HStack(spacing: 1.5) {
-                Image(systemName: trend.direction == .down ? "arrowtriangle.down.fill" : "arrowtriangle.up.fill")
-                    .font(.system(size: 5.5, weight: .bold))
-                    .opacity(trend.direction == .flat ? 0 : 1)
-                Text(Formatters.deltaPercent(trend.delta))
-                    .font(Typo.menuBarDelta)
-                    .contentTransition(.numericText(value: abs(trend.delta)))
-            }
-            .foregroundStyle(PulseColor.trend(delta: trend.delta))
-            .animation(Motion.iconSwap, value: trend.direction == .up)
-        } else {
-            Text("–")
-                .font(Typo.menuBarDelta)
-                .foregroundStyle(.secondary)
+    /// Converts clock-style degrees (0° = 12 o'clock, increasing clockwise)
+    /// into a SwiftUI arc `Path`.
+    private func shardPath(
+        center: CGPoint,
+        radius: CGFloat,
+        startDeg: Double,
+        endDeg: Double,
+        clockwise: Bool
+    ) -> Path {
+        var path = Path()
+        path.addArc(
+            center: center,
+            radius: radius,
+            startAngle: .degrees(startDeg - 90),
+            endAngle: .degrees(endDeg - 90),
+            clockwise: clockwise
+        )
+        return path
+    }
+}
+
+/// Compact floating hover pill rendered directly beneath the hovered menu-bar
+/// account icon so exact 5h and Weekly percentages are instant on mouse-over.
+struct StatusBarHoverPillView: View {
+    let name: String
+    let record: ProviderRecord
+    let direction: SettingsStore.GaugeDirection
+
+    private var fiveHourUtilization: Double? { record.snapshot?.primary?.utilization }
+    private var weeklyUtilization: Double? { record.snapshot?.secondary?.utilization }
+
+    private func formatted(_ utilization: Double?) -> String {
+        guard let utilization else { return "––" }
+        return Formatters.percent(direction.displayValue(utilization: utilization))
+    }
+
+    private func dotColor(_ utilization: Double?) -> Color {
+        guard let utilization else { return Color.secondary.opacity(0.35) }
+        if record.isStale { return PulseColor.warnStrong }
+        return PulseColor.threshold(utilization: utilization)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(name)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.primary)
+
+            metric(label: "5h", utilization: fiveHourUtilization)
+
+            Text("·")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.tertiary)
+
+            metric(label: "Weekly", utilization: weeklyUtilization)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+                )
+        )
+        .fixedSize()
+    }
+
+    private func metric(label: String, utilization: Double?) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(dotColor(utilization))
+                .frame(width: 5.5, height: 5.5)
+            Text("\(label) \(formatted(utilization))")
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
         }
     }
 }

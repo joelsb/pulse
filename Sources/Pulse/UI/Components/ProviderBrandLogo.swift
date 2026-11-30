@@ -98,7 +98,7 @@ struct ProviderBrandLogoView: View {
 }
 
 /// Crisp vector brand marks normalized to a 24×24 coordinate space.
-private struct ProviderBrandGlyph: Shape {
+struct ProviderBrandGlyph: Shape {
     let family: ProviderBrandFamily
 
     func path(in rect: CGRect) -> Path {
