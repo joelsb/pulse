@@ -32,4 +32,26 @@ struct StatusBarCompactGaugeTests {
         #expect(StatusBarGaugeLayout.fillFraction(utilization: 120, direction: .remaining) == 0)
         #expect(StatusBarGaugeLayout.fillFraction(utilization: -5, direction: .remaining) == 1)
     }
+
+    @Test("Account badge shows the capital first letter of the account name")
+    func badgeShowsCapitalInitial() {
+        #expect(StatusBarGaugeLayout.badgeInitial(name: "elara") == "E")
+        #expect(StatusBarGaugeLayout.badgeInitial(name: "dain") == "D")
+        #expect(StatusBarGaugeLayout.badgeInitial(name: "personal") == "P")
+        #expect(StatusBarGaugeLayout.badgeInitial(name: "claudeAccount.elara") == "E")
+        #expect(StatusBarGaugeLayout.badgeInitial(name: "") == nil)
+    }
+
+    @Test("Arcs stop above the 6 o'clock badge instead of running under it")
+    func arcsClearBadge() {
+        let r = StatusBarGaugeLayout.arcRadius
+        let theta = StatusBarGaugeLayout.badgeArcGapDegrees * Double.pi / 180
+        // arc start point, with 6 o'clock = (0, +r) and y growing downwards
+        let x = r * CGFloat(sin(theta)), y = r * CGFloat(cos(theta))
+        let dy = y - StatusBarGaugeLayout.badgeOffsetY
+        let distance = (x * x + dy * dy).squareRoot()
+        let needed = StatusBarGaugeLayout.badgeDiameter / 2 + StatusBarGaugeLayout.arcLineWidth / 2
+        #expect(distance - needed >= 1.0)
+        #expect(StatusBarGaugeLayout.badgeFontSize >= 8)
+    }
 }

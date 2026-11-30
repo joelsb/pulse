@@ -7,6 +7,22 @@ enum StatusBarGaugeLayout {
     static let itemSpacing: CGFloat = 5
     static let horizontalPadding: CGFloat = 5
 
+    // Compact gauge geometry (6 o'clock account badge sits in the arc gap).
+    static let arcRadius: CGFloat = 9.4
+    static let arcLineWidth: CGFloat = 2.15
+    /// Degrees each side of 6 o'clock left free so arcs end above the badge.
+    static let badgeArcGapDegrees: Double = 52
+    static let badgeOffsetY: CGFloat = 7.5
+    static let badgeDiameter: CGFloat = 10
+    static let badgeFontSize: CGFloat = 8.5
+
+    /// Capital first letter of the account's name ("elara" -> "E"); a raw id
+    /// like "claudeAccount.elara" uses the part after the dot.
+    static func badgeInitial(name: String) -> String? {
+        let tail = name.split(separator: ".").last.map(String.init) ?? name
+        return tail.first.map { String($0).uppercased() }
+    }
+
     static func hoveredIndex(atX x: CGFloat, count: Int) -> Int? {
         guard count > 0 else { return nil }
         let stride = itemSize + itemSpacing
@@ -86,7 +102,7 @@ struct StatusBarLabelView: View {
                 ForEach(activeProviders) { id in
                     ProviderCompactGaugeView(
                         id: id,
-                        accountNumber: badges[id],
+                        accountBadge: badges[id].map { StatusBarGaugeLayout.badgeInitial(name: name(id)) ?? String($0) },
                         record: store.record(for: id),
                         direction: direction
                     )
@@ -111,11 +127,12 @@ struct StatusBarLabelView: View {
 /// - Left curved shard = 5-Hour limit (fills bottom-to-top)
 /// - Right curved shard = Weekly limit (fills bottom-to-top)
 /// - Center = monochrome template brand mark
-/// - 6 o'clock gap = optional `1`/`2` account number inside a small high-contrast
+/// - 6 o'clock gap = optional account initial (E, D, P) inside a small high-contrast
 ///   backing circle so it stays readable over colorful photo wallpapers.
 struct ProviderCompactGaugeView: View {
     let id: ProviderID
-    let accountNumber: Int?
+    /// Badge text (account initial); nil when the family has one account.
+    let accountBadge: String?
     let record: ProviderRecord
     var direction: SettingsStore.GaugeDirection = .remaining
 
@@ -131,7 +148,7 @@ struct ProviderCompactGaugeView: View {
     }
 
     var body: some View {
-        let hasBadge = accountNumber != nil
+        let hasBadge = accountBadge != nil
         let isDark = colorScheme == .dark
         let trackColor = isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.15)
         let absentTrackColor = isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.10)
@@ -139,16 +156,17 @@ struct ProviderCompactGaugeView: View {
         // Clock angles in degrees where 0° = 12 o'clock, increasing clockwise.
         // Left shard (5h) sweeps bottom-to-top clockwise; Right shard (Weekly)
         // sweeps bottom-to-top counter-clockwise.
-        let leftStart: Double = hasBadge ? 212 : 202
+        let gap = StatusBarGaugeLayout.badgeArcGapDegrees
+        let leftStart: Double = hasBadge ? 180 + gap : 202
         let leftEnd: Double = hasBadge ? 342 : 338
-        let rightStart: Double = hasBadge ? 148 : 158
+        let rightStart: Double = hasBadge ? 180 - gap : 158
         let rightEnd: Double = hasBadge ? 18 : 22
 
         ZStack {
             Canvas { context, size in
                 let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                let radius: CGFloat = 9.4
-                let lineWidth: CGFloat = 2.15
+                let radius = StatusBarGaugeLayout.arcRadius
+                let lineWidth = StatusBarGaugeLayout.arcLineWidth
 
                 // Left shard (5-Hour)
                 let leftTrack = shardPath(center: center, radius: radius, startDeg: leftStart, endDeg: leftEnd, clockwise: false)
@@ -204,11 +222,11 @@ struct ProviderCompactGaugeView: View {
 
             ProviderBrandGlyph(family: ProviderBrandFamily(providerID: id))
                 .fill(.primary, style: FillStyle(eoFill: true))
-                .frame(width: 10.5, height: 10.5)
-                .offset(y: hasBadge ? -0.8 : 0)
+                .frame(width: hasBadge ? 9.5 : 10.5, height: hasBadge ? 9.5 : 10.5)
+                .offset(y: hasBadge ? -2 : 0)
 
-            if let accountNumber {
-                keystoneCircleBadge(accountNumber, isDark: isDark)
+            if let accountBadge {
+                keystoneCircleBadge(accountBadge, isDark: isDark)
             }
         }
         .frame(width: StatusBarGaugeLayout.itemSize, height: StatusBarGaugeLayout.itemSize)
@@ -217,21 +235,21 @@ struct ProviderCompactGaugeView: View {
 
     /// Small contrasting circle at 6 o'clock so the account number stays
     /// crisp over colorful photo wallpapers without covering either arc.
-    private func keystoneCircleBadge(_ number: Int, isDark: Bool) -> some View {
+    private func keystoneCircleBadge(_ label: String, isDark: Bool) -> some View {
         let bg: Color = isDark ? Color.white.opacity(0.95) : Color.black.opacity(0.88)
         let fg: Color = isDark ? .black : .white
         let halo: Color = isDark ? Color.black.opacity(0.85) : Color.white.opacity(0.92)
-        return Text("\(number)")
-            .font(.system(size: 6.0, weight: .heavy, design: .rounded))
-            .monospacedDigit()
+        let d = StatusBarGaugeLayout.badgeDiameter
+        return Text(label)
+            .font(.system(size: StatusBarGaugeLayout.badgeFontSize, weight: .heavy, design: .rounded))
             .foregroundStyle(fg)
-            .frame(width: 8.5, height: 8.5)
+            .frame(width: d, height: d)
             .background(
                 Circle()
                     .fill(bg)
                     .overlay(Circle().stroke(halo, lineWidth: 1.0))
             )
-            .offset(y: 8.5)
+            .offset(y: StatusBarGaugeLayout.badgeOffsetY)
     }
 
     /// Converts clock-style degrees (0° = 12 o'clock, increasing clockwise)
