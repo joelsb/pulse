@@ -321,8 +321,8 @@ actor CodexAccountProvider: UsageProvider {
             name: "Codex \(entry.label ?? String(position))",
             // The main account is CDX; extras count on from 2, as in "Codex 2".
             shortCode: "CD\(position)",
-            appBundleID: "com.openai.chat",
-            webURL: URL(string: "https://chatgpt.com/codex")!,
+            appBundleID: nil,
+            webURL: URL(string: "https://chatgpt.com")!,
             setupHint: CodexAccounts.signInAgainHint
         )
     }

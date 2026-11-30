@@ -61,7 +61,7 @@ actor ClaudeProvider: UsageProvider, ProjectBreakdownProviding {
             id: account.id,
             name: account.name,
             shortCode: account.shortCode,
-            appBundleID: "com.anthropic.claudefordesktop",
+            appBundleID: nil,
             webURL: URL(string: "https://claude.ai")!,
             setupHint: "Sign in to Claude Code (\(account.configDir.lastPathComponent)) to start tracking."
         )

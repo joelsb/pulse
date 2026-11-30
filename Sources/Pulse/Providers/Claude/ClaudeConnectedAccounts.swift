@@ -196,7 +196,7 @@ actor ClaudeConnectedProvider: UsageProvider {
             id: .claudeConnected(uuid: entry.uuid),
             name: "Claude \(entry.label ?? String(position))",
             shortCode: "CL\(position)",
-            appBundleID: "com.anthropic.claudefordesktop",
+            appBundleID: nil,
             webURL: URL(string: "https://claude.ai")!,
             setupHint: ClaudeAccounts.disconnectedHint
         )

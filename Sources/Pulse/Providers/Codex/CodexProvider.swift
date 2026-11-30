@@ -8,8 +8,8 @@ actor CodexProvider: UsageProvider, ProjectBreakdownProviding {
         id: .codex,
         name: "Codex",
         shortCode: "CDX",
-        appBundleID: "com.openai.chat",
-        webURL: URL(string: "https://chatgpt.com/codex")!,
+        appBundleID: nil,
+        webURL: URL(string: "https://chatgpt.com")!,
         setupHint: "Sign in to the Codex CLI to start tracking."
     )
 
