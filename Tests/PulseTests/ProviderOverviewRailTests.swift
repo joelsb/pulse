@@ -16,7 +16,7 @@ struct ProviderOverviewRailTests {
         ]
 
         let groups = ProviderOverviewRail.grouped(input)
-        #expect(groups.map(\.title) == ["Claude", "Codex", "Gemini", "Cursor", "Copilot"])
+        #expect(groups.map(\.title) == ["Claude", "Codex", "Antigravity", "Cursor", "Copilot"])
         #expect(groups[0].providers == [.claude, .claudeConnected(uuid: "u1")])
         #expect(groups[1].providers == [.codex, .codexAccount(slot: "s1")])
         #expect(groups[2].providers == [.gemini])

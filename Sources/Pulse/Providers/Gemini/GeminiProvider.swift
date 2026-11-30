@@ -9,8 +9,8 @@ actor GeminiProvider: UsageProvider {
     nonisolated let id: ProviderID = .gemini
     nonisolated let descriptor = ProviderDescriptor(
         id: .gemini,
-        name: "Gemini",
-        shortCode: "GEM",
+        name: "Antigravity",
+        shortCode: "AGY",
         appBundleID: nil,
         webURL: URL(string: "https://antigravity.google.com/u/1/")!,
         setupHint: GeminiProvider.setupHintText

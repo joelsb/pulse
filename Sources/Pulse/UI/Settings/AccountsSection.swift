@@ -551,8 +551,8 @@ struct AccountRow: Identifiable, Equatable {
         claude: [ClaudeAccountEntry],
         codex: [CodexAccountEntry]
     ) -> [AccountRow] {
-        let firstCode: [ProviderID: String] = [.claude: "CLA", .codex: "CDX", .cursor: "CUR", .copilot: "COP", .gemini: "GEM", .grok: "GRK"]
-        let names: [ProviderID: String] = [.claude: "Claude", .codex: "Codex", .cursor: "Cursor", .copilot: "Copilot", .gemini: "Gemini", .grok: "Grok"]
+        let firstCode: [ProviderID: String] = [.claude: "CLA", .codex: "CDX", .cursor: "CUR", .copilot: "COP", .gemini: "AGY", .grok: "GRK"]
+        let names: [ProviderID: String] = [.claude: "Claude", .codex: "Codex", .cursor: "Cursor", .copilot: "Copilot", .gemini: "Antigravity", .grok: "Grok"]
         var rows = [AccountRow(id: family, name: names[family] ?? family.rawValue, code: firstCode[family] ?? "", kind: .local)]
         func connected(id: ProviderID, position: Int, label: String?, disconnected: Bool) -> AccountRow {
             let prefix = String((firstCode[family] ?? "").prefix(2))
@@ -616,7 +616,7 @@ enum AccountCapability {
         case .copilot:
             "One account only: Pulse reads GitHub Copilot's own sign-in on this Mac and has no GitHub sign-in of its own yet. Whether Copilot's usage can be read with a grant made for Pulse is not established."
         case .gemini:
-            "One account only: Pulse reads Antigravity CLI's (agy) sign-in on this Mac and has no Google sign-in of its own yet. Whether a separate Google grant for Pulse can read Gemini quotas is not established."
+            "One account only: Pulse reads Antigravity CLI's (agy) sign-in on this Mac and has no Google sign-in of its own yet. Whether a separate Google grant for Pulse can read Antigravity quotas is not established."
         case .grok:
             "One account only: Pulse reads Grok CLI's (grok) sign-in from ~/.grok/auth.json on this Mac and has no xAI sign-in of its own."
         default:

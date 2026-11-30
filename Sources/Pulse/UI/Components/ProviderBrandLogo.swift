@@ -153,12 +153,20 @@ struct ProviderBrandGlyph: Shape {
             }
 
         case .gemini:
-            // Google Gemini 4-point sparkle
-            path.move(to: pt(12.0, 1.5))
-            path.addCurve(to: pt(22.5, 12.0), control1: pt(12.6, 6.9), control2: pt(17.1, 11.4))
-            path.addCurve(to: pt(12.0, 22.5), control1: pt(17.1, 12.6), control2: pt(12.6, 17.1))
-            path.addCurve(to: pt(1.5, 12.0), control1: pt(11.4, 17.1), control2: pt(6.9, 12.6))
-            path.addCurve(to: pt(12.0, 1.5), control1: pt(6.9, 11.4), control2: pt(11.4, 6.9))
+            // Official Google Antigravity arch mark (from antigravity.google, viewBox 0 0 180 180)
+            func ag(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(
+                    x: rect.minX + (x - 12.0) / 156.0 * rect.width,
+                    y: rect.minY + (y - 12.0) / 156.0 * rect.height
+                )
+            }
+            path.move(to: ag(144.248, 149.062))
+            path.addCurve(to: ag(152.685, 140.625), control1: ag(151.748, 154.688), control2: ag(162.998, 150.938))
+            path.addCurve(to: ag(89.873, 28.125), control1: ag(121.748, 110.625), control2: ag(128.310, 28.125))
+            path.addCurve(to: ag(27.060, 140.625), control1: ag(51.435, 28.125), control2: ag(57.998, 110.625))
+            path.addCurve(to: ag(35.498, 149.062), control1: ag(15.810, 151.875), control2: ag(27.998, 154.688))
+            path.addCurve(to: ag(89.873, 94.688), control1: ag(64.560, 129.375), control2: ag(62.685, 94.688))
+            path.addCurve(to: ag(144.248, 149.062), control1: ag(117.060, 94.688), control2: ag(115.185, 129.375))
             path.closeSubpath()
 
         case .grok:
