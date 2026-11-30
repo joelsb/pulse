@@ -601,7 +601,7 @@ enum AccountCapability {
         case .codex: "This Mac's Codex login"
         case .cursor: "The Cursor app's login"
         case .copilot: "GitHub Copilot's login"
-        case .gemini: "gemini-cli's login"
+        case .gemini: "Antigravity CLI's login"
         default: "Local login"
         }
     }
@@ -615,7 +615,7 @@ enum AccountCapability {
         case .copilot:
             "One account only: Pulse reads GitHub Copilot's own sign-in on this Mac and has no GitHub sign-in of its own yet. Whether Copilot's usage can be read with a grant made for Pulse is not established."
         case .gemini:
-            "One account only: Pulse reads gemini-cli's sign-in on this Mac and has no Google sign-in of its own yet. Whether a separate Google grant for Pulse can read Gemini quotas is not established."
+            "One account only: Pulse reads Antigravity CLI's (agy) sign-in on this Mac and has no Google sign-in of its own yet. Whether a separate Google grant for Pulse can read Gemini quotas is not established."
         default:
             nil
         }

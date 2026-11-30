@@ -1,11 +1,10 @@
 import Foundation
 
-/// Gemini CLI quota via the Google Code Assist private API — the same RPCs
-/// the CLI's `/stats` uses (docs/RESEARCH/gemini.md). Quota-only by design:
-/// Gemini exposes no token/cost ledger, so `tokens`/`dailyUsage` stay empty
-/// and the tab shows per-model daily quotas, tier, and account.
+/// Gemini / Antigravity quota via Google's `daily-cloudcode-pa` private API,
+/// authenticated with Antigravity CLI's (`agy`) Keychain session.
+/// Quota-only by design: exposes per-model rolling 5h quotas, plan, and account.
 actor GeminiProvider: UsageProvider {
-    private static let setupHintText = "Run `gemini` and sign in with Google to start tracking."
+    private static let setupHintText = "Run `agy` and sign in with Google to start tracking."
 
     nonisolated let id: ProviderID = .gemini
     nonisolated let descriptor = ProviderDescriptor(
@@ -13,33 +12,37 @@ actor GeminiProvider: UsageProvider {
         name: "Gemini",
         shortCode: "GEM",
         appBundleID: nil,
-        webURL: URL(string: "https://gemini.google.com")!,
+        webURL: URL(string: "https://antigravity.google")!,
         setupHint: GeminiProvider.setupHintText
     )
 
-    private let root: URL
     private let auth: GeminiAuth
     private let api: GeminiQuotaAPI
 
     init(
-        root: URL = AppPaths.home.appendingPathComponent(".gemini", isDirectory: true),
-        transport: any GeminiTransport = GeminiURLSessionTransport()
+        transport: any GeminiTransport = GeminiURLSessionTransport(),
+        keychainExists: (@Sendable () async -> Bool)? = nil,
+        readKeychain: (@Sendable () async throws -> String)? = nil,
+        oauthClients: [GeminiOAuthClient]? = nil
     ) {
-        self.root = root
-        self.auth = GeminiAuth(root: root, transport: transport, setupHint: GeminiProvider.setupHintText)
+        self.auth = GeminiAuth(
+            transport: transport,
+            setupHint: GeminiProvider.setupHintText,
+            keychainExists: keychainExists,
+            readKeychain: readKeychain,
+            oauthClients: oauthClients
+        )
         self.api = GeminiQuotaAPI(transport: transport)
     }
 
     func probeConnection() async -> ProviderConnection {
-        GeminiAuth.probe(root: root, setupHint: descriptor.setupHint)
+        await auth.probe()
     }
 
     func fetch() async throws -> UsageSnapshot {
         do {
             return try await fetchOnce()
         } catch ProviderFetchError.unauthorized {
-            // Token revoked before its expiry: drop the in-memory token and
-            // retry once with a fresh refresh-token round-trip.
             await auth.invalidate()
             return try await fetchOnce()
         }
@@ -48,15 +51,13 @@ actor GeminiProvider: UsageProvider {
     private func fetchOnce() async throws -> UsageSnapshot {
         let token = try await auth.accessToken()
         let assist = try await api.loadCodeAssist(token: token)
-        let claims = await auth.idTokenClaims()
 
         var snapshot = UsageSnapshot(providerID: .gemini)
-        snapshot.plan = GeminiQuotaAPI.tierLabel(id: assist.tierID, isWorkspace: claims.isWorkspace)
+        snapshot.plan = assist.paidTierName ?? GeminiQuotaAPI.tierLabel(id: assist.tierID, isWorkspace: false)
         snapshot.accountLabel = await auth.accountLabel()
 
         guard let project = assist.project else {
-            // Free-tier projects are provisioned lazily on first CLI use.
-            snapshot.statusNotes.append("No project provisioned yet — run a Gemini prompt first")
+            snapshot.statusNotes.append("No project provisioned yet — run an Antigravity prompt first")
             return snapshot
         }
 
@@ -68,12 +69,10 @@ actor GeminiProvider: UsageProvider {
             return snapshot
         }
 
-        // Worst (highest-utilization) model becomes the headline gauge; the
-        // remaining models render as compact rows underneath.
         let worst = windows.removeFirst()
         snapshot.primary = LimitWindow(
             id: "quota",
-            title: "Daily Quota",
+            title: "Quota",
             systemImage: "gauge",
             utilization: worst.utilization,
             resetsAt: worst.resetsAt,

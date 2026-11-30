@@ -49,13 +49,13 @@ struct GeminiURLSessionTransport: GeminiTransport {
 
 // MARK: - Quota API
 
-/// Google Code Assist private API — the same RPCs gemini-cli calls (schemas
-/// extracted from its source; docs/RESEARCH/gemini.md §4). All calls are POST
-/// with `Authorization: Bearer` + JSON bodies; the method name follows a colon
-/// (".../v1internal:loadCodeAssist", not a path segment).
+/// Google Antigravity / Code Assist private API (`daily-cloudcode-pa`).
+/// All calls are POST with `Authorization: Bearer` + JSON bodies; the method
+/// name follows a colon (`.../v1internal:loadCodeAssist`).
 struct GeminiQuotaAPI: Sendable {
-    static let loadCodeAssistURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
-    static let retrieveUserQuotaURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")!
+    static let loadCodeAssistURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
+    static let retrieveUserQuotaURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")!
+    static let windowDuration: TimeInterval = 5 * 3600
 
     private let transport: any GeminiTransport
 
@@ -69,6 +69,8 @@ struct GeminiQuotaAPI: Sendable {
     struct LoadCodeAssist: Sendable, Equatable {
         /// `currentTier.id`: "free-tier" | "standard-tier" | "legacy-tier" | …
         var tierID: String?
+        /// `paidTier.name`: e.g. "Google AI Pro" (preferred over `currentTier.id`).
+        var paidTierName: String?
         /// `cloudaicompanionProject` — required for the quota RPC.
         var project: String?
     }
@@ -102,8 +104,7 @@ struct GeminiQuotaAPI: Sendable {
     // MARK: RPCs
 
     func loadCodeAssist(token: String) async throws -> LoadCodeAssist {
-        // Minimal body, CodexBar-verified (GeminiStatusProbe.swift:387).
-        let body = Data(#"{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}"#.utf8)
+        let body = Data(#"{"metadata":{"ideType":"ANTIGRAVITY"}}"#.utf8)
         let data = try await post(Self.loadCodeAssistURL, body: body, token: token)
         return Self.parseLoadCodeAssist(data)
     }
@@ -120,6 +121,7 @@ struct GeminiQuotaAPI: Sendable {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("antigravity/1.0", forHTTPHeaderField: "User-Agent")
         request.httpBody = body
 
         let (status, responseBody) = try await transport.post(request)
@@ -129,9 +131,6 @@ struct GeminiQuotaAPI: Sendable {
         case 401:
             throw ProviderFetchError.unauthorized
         case 403, 404:
-            // Google is sunsetting individual Code Assist tiers (June 2026);
-            // affected accounts get 403/404 here. Surface a truthful message
-            // instead of a generic auth/HTTP error.
             throw ProviderFetchError.dataUnavailable(description: "Gemini quota API unavailable for this account")
         default:
             throw ProviderFetchError.http(status: status)
@@ -140,25 +139,23 @@ struct GeminiQuotaAPI: Sendable {
 
     // MARK: Tolerant parsing (pure, tested)
 
-    /// Field-by-field tolerant parse: a missing/odd field never sinks the
-    /// response. `cloudaicompanionProject` may be a string (CLI usage) or an
-    /// `{id|projectId, name}` object in some variants — both are handled.
     static func parseLoadCodeAssist(_ data: Data) -> LoadCodeAssist {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return LoadCodeAssist(tierID: nil, project: nil)
+            return LoadCodeAssist(tierID: nil, paidTierName: nil, project: nil)
         }
         let tierID = (root["currentTier"] as? [String: Any])?["id"] as? String
+        let paidTierName = (root["paidTier"] as? [String: Any])?["name"] as? String
         var project = root["cloudaicompanionProject"] as? String
         if project == nil, let object = root["cloudaicompanionProject"] as? [String: Any] {
             project = (object["id"] as? String) ?? (object["projectId"] as? String)
         }
         return LoadCodeAssist(
             tierID: (tierID?.isEmpty == false) ? tierID : nil,
+            paidTierName: (paidTierName?.isEmpty == false) ? paidTierName : nil,
             project: (project?.isEmpty == false) ? project : nil
         )
     }
 
-    /// Lossy bucket decode: malformed entries are dropped, valid siblings kept.
     static func parseQuotaBuckets(_ data: Data) -> [QuotaBucket] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let rawBuckets = root["buckets"] as? [Any]
@@ -182,14 +179,14 @@ struct GeminiQuotaAPI: Sendable {
 
     // MARK: Derivation (pure, tested)
 
-    /// CodexBar-verified rule: group buckets by model, keep the LOWEST
-    /// remaining fraction per model (the worst lane, usually input tokens);
-    /// utilization = (1 − fraction) × 100. Buckets without a model id or
-    /// fraction are skipped. Returns one window per model, worst first.
+    /// Groups buckets by model, keeps the LOWEST remaining fraction per model
+    /// (utilization = (1 − fraction) × 100), skips internal placeholder IDs
+    /// (`chat_*`, `tab_*`), and sorts worst first.
     static func quotaWindows(from buckets: [QuotaBucket]) -> [LimitWindow] {
         var worstPerModel: [String: (fraction: Double, resetTime: String?)] = [:]
         for bucket in buckets {
             guard let model = bucket.modelId, !model.isEmpty,
+                  !model.hasPrefix("chat_"), !model.hasPrefix("tab_"),
                   let fraction = bucket.remainingFraction
             else { continue }
             if let existing = worstPerModel[model], existing.fraction <= fraction { continue }
@@ -204,17 +201,15 @@ struct GeminiQuotaAPI: Sendable {
                     systemImage: "sparkle",
                     utilization: max(0, min(1, 1 - info.fraction)) * 100,
                     resetsAt: info.resetTime.flatMap(Self.parseISO),
-                    windowDuration: 24 * 3600
+                    windowDuration: Self.windowDuration
                 )
             }
             .sorted {
                 if $0.utilization != $1.utilization { return $0.utilization > $1.utilization }
-                return $0.id < $1.id // deterministic order for ties
+                return $0.id < $1.id
             }
     }
 
-    /// Tier id → plan label; a Workspace account (id_token `hd` claim) gets
-    /// " (Workspace)" appended.
     static func tierLabel(id: String?, isWorkspace: Bool) -> String? {
         let base: String? = switch id {
         case "free-tier": "Free"
@@ -231,7 +226,6 @@ struct GeminiQuotaAPI: Sendable {
     static func parseISO(_ string: String) -> Date? {
         if let date = try? Date(string, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) { return date }
         if let date = try? Date(string, strategy: .iso8601) { return date }
-        // Offset spellings the strict strategies reject (e.g. "+00:00").
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = formatter.date(from: string) { return date }
