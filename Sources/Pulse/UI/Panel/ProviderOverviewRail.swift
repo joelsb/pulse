@@ -36,6 +36,7 @@ struct ProviderOverviewRail: View {
                             name: environment.displayName(for: id),
                             record: store.record(for: id),
                             direction: settings.gaugeDirection,
+                            showPaceMarker: settings.showPaceMarker,
                             isSelected: id == selection,
                             select: { select(id) }
                         )
@@ -71,6 +72,14 @@ struct ProviderOverviewRail: View {
         default: return id.rawValue.capitalized
         }
     }
+
+    static func paceMarker(
+        for window: LimitWindow,
+        showPaceMarker: Bool,
+        now: Date = .now
+    ) -> Double? {
+        showPaceMarker ? window.elapsedFraction(now: now) : nil
+    }
 }
 
 private struct ProviderOverviewRow: View {
@@ -79,6 +88,7 @@ private struct ProviderOverviewRow: View {
     let name: String
     let record: ProviderRecord
     let direction: SettingsStore.GaugeDirection
+    let showPaceMarker: Bool
     let isSelected: Bool
     let select: () -> Void
 
@@ -162,7 +172,7 @@ private struct ProviderOverviewRow: View {
     private func metrics(for snapshot: UsageSnapshot) -> some View {
         let pair = ProviderGlanceCard.windows(for: snapshot)
         if let primary = pair.ring, let secondary = pair.bar {
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 miniBar(label: shortLabel(for: primary, fallback: "5h"), window: primary)
                 miniBar(label: shortLabel(for: secondary, fallback: "Weekly"), window: secondary)
             }
@@ -189,7 +199,11 @@ private struct ProviderOverviewRow: View {
                     .font(Typo.captionValue)
                     .foregroundStyle(PulseColor.threshold(utilization: window.utilization))
             }
-            GaugeBar(utilization: window.utilization, direction: direction)
+            GaugeBar(
+                utilization: window.utilization,
+                paceMarker: ProviderOverviewRail.paceMarker(for: window, showPaceMarker: showPaceMarker),
+                direction: direction
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
