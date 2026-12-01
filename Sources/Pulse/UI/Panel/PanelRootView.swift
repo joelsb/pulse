@@ -257,7 +257,7 @@ struct PanelRootView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.automatic)
             .frame(width: Layout.overviewRailWidth, height: areaHeight)
-            .animation(nil, value: railHeight)
+            .animation(nil, value: areaHeight)
 
             VStack(spacing: Layout.cardGap) {
                 let badges = ProviderBrandBadge.accountBadges(for: tabs)
@@ -291,7 +291,7 @@ struct PanelRootView: View {
                 .scrollIndicators(.never)
             }
             .frame(width: columnWidth, height: areaHeight)
-            .animation(nil, value: cardsHeight)
+            .animation(nil, value: areaHeight)
         }
     }
 

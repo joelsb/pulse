@@ -45,6 +45,10 @@ final class PanelChromeView<Content: View>: NSView {
 
     init(rootView: Content, cornerRadius: CGFloat = Layout.panelRadius) {
         self.hostingView = NSHostingView(rootView: rootView)
+        // PanelController owns the window frame via setFrame; default
+        // sizingOptions emits Auto Layout window constraints that fight
+        // setFrame during NSDisplayCycle and crash on account switches.
+        self.hostingView.sizingOptions = []
         self.cornerRadius = cornerRadius
         super.init(frame: .zero)
         wantsLayer = true
@@ -110,6 +114,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// provider-count dependent, so the window can no longer assume
     /// `Layout.panelWidth`.
     private var contentWidth: CGFloat = Layout.panelWidth
+    private var needsPosition = false
     private var monitors: [Any] = []
     private weak var statusButton: NSStatusBarButton?
     /// Where the panel hangs: captured at show-time from the CLICKED screen
@@ -272,15 +277,28 @@ final class PanelController: NSObject, NSWindowDelegate {
         // The placeholder shown while hidden reports a 1pt height — ignore it.
         guard isPresented, abs(height - contentHeight) > 0.5 else { return }
         contentHeight = height
-        position()
-        panel.invalidateShadow()
+        schedulePosition()
     }
 
     private func contentWidthChanged(_ width: CGFloat) {
         guard isPresented, width > 1, abs(width - contentWidth) > 0.5 else { return }
         contentWidth = width
-        position()
-        panel.invalidateShadow()
+        schedulePosition()
+    }
+
+    /// Defers `setFrame` out of SwiftUI's `onGeometryChange` layout pass so
+    /// `NSHostingView` is never laid out reentrantly, coalescing width and
+    /// height updates in the same frame into one resize.
+    private func schedulePosition() {
+        guard !needsPosition else { return }
+        needsPosition = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.needsPosition = false
+            guard self.isPresented else { return }
+            self.position()
+            self.panel.invalidateShadow()
+        }
     }
 
     /// Top edge stays pinned under the status item; height changes grow downward.
@@ -296,10 +314,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         let top = anchor.top - Layout.panelGap
         let y = max(visible.minY + Layout.screenMargin, top - height)
 
-        panel.setFrame(
-            NSRect(x: x, y: y, width: width, height: min(height, top - y)),
-            display: true
-        )
+        let target = NSRect(x: x, y: y, width: width, height: min(height, top - y))
+        let current = panel.frame
+        let unchanged = abs(current.origin.x - target.origin.x) <= 0.5
+            && abs(current.origin.y - target.origin.y) <= 0.5
+            && abs(current.size.width - target.size.width) <= 0.5
+            && abs(current.size.height - target.size.height) <= 0.5
+        guard !unchanged else { return }
+        panel.setFrame(target, display: true)
     }
 
     // MARK: - Dismissal
