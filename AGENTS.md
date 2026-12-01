@@ -17,7 +17,7 @@ Stack: Swift 6.2 SwiftPM package (`Package.swift`), SwiftUI, macOS 26, installed
 |---|---|
 | local gate (guards + debug build), run before "done" | `bash scripts/check.sh` |
 | replace the binary in the installed app, re-sign, relaunch | `bash scripts/build-app.sh --update-binary` |
-| full bundle into `dist/Pulse.app` (add `--install` to replace `/Applications/Pulse.app`) | `bash scripts/build-app.sh` |
+| build the app bundle (add `--install` to replace `/Applications/Pulse.app`) | `bash scripts/build-app.sh` |
 | 429 / Retry-After planted-defect verifier | `bash scripts/verify-rate-limit-backoff.sh` |
 | other standalone harnesses | `bash scripts/verify-<name>.sh` |
 | full test suite (CI or a Mac with Xcode only) | `swift test` |
@@ -33,6 +33,8 @@ A new or renamed provider touches every file below.
 | `Sources/Pulse/UI/DesignSystem/DesignSystem.swift` | provider colours and tokens |
 | `Sources/Pulse/UI/Components/ProviderBrandLogo.swift` | provider logo |
 | `Sources/Pulse/UI/Panel/ProviderOverviewRail.swift` | overview rail entry |
+| `Sources/Pulse/Core/Services/AccountNames.swift` | local display names and rename support per family |
+| `Sources/Pulse/App/AppEnvironment.swift` | loads multi-account stores and binds account names |
 | `Sources/Pulse/UI/Settings/AccountsSection.swift` | connect / disconnect in Settings |
 | `Sources/Pulse/UI/Components/ProviderTabBar.swift` | panel tab |
 

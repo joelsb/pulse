@@ -6,5 +6,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python3 scripts/check-gauge-direction.py
 python3 scripts/check-panel-height.py
 python3 scripts/check-timeline-animation.py
+python3 scripts/check-provider-wiring.py
 swift build
 echo "check.sh: ok"

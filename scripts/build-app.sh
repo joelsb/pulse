@@ -130,6 +130,19 @@ done
 
 # ---------------------------------------------------------------- --update-binary
 
+warn_recent_crashes() {
+    local dir="${HOME}/Library/Logs/DiagnosticReports"
+    [ -d "$dir" ] || return 0
+    local hits
+    hits="$(find "$dir" -maxdepth 1 -name "${APP_NAME}-*.ips" -mtime -1 2>/dev/null | sort -r)"
+    if [ -n "$hits" ]; then
+        local count latest
+        count="$(printf '%s\n' "$hits" | wc -l | tr -d ' ')"
+        latest="$(printf '%s\n' "$hits" | head -n 1)"
+        printf '%s! %s recent crash report(s) in last 24h (latest: %s)%s\n' "$BOLD" "$count" "$latest" "$RESET"
+    fi
+}
+
 # Updates an installed /Applications/Pulse.app in place: copies over the binary
 # and resource bundle, never deletes the bundle.
 if [ "$DO_UPDATE_BINARY" -eq 1 ]; then
@@ -163,6 +176,7 @@ if [ "$DO_UPDATE_BINARY" -eq 1 ]; then
 
     open -a "$TARGET"
     ok "relaunched ${TARGET}"
+    warn_recent_crashes
     trap - EXIT
     exit 0
 fi
@@ -347,6 +361,7 @@ if [ "$DO_INSTALL" -eq 1 ]; then
     fi
     ditto "$APP_BUNDLE" "$TARGET"
     ok "installed: ${TARGET}"
+    warn_recent_crashes
     printf '\n  Launch it with:  %sopen %s%s\n\n' "$BOLD" "$TARGET" "$RESET"
 fi
 
