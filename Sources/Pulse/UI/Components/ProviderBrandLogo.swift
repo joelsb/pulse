@@ -16,9 +16,10 @@ enum ProviderBrandFamily: String, Hashable, Sendable {
             self = .claude
         } else if providerID.isCodexFamily {
             self = .codex
+        } else if providerID.isGeminiFamily {
+            self = .gemini
         } else {
             switch providerID {
-            case .gemini: self = .gemini
             case .grok: self = .grok
             case .cursor: self = .cursor
             case .copilot: self = .copilot

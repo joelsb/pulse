@@ -14,6 +14,7 @@ struct AccountsSection: View {
 
     @State private var claudeEntries: [ClaudeAccountEntry] = []
     @State private var codexEntries: [CodexAccountEntry] = []
+    @State private var geminiEntries: [GeminiAccountEntry] = []
     /// The provider group running a browser sign-in, if any.
     @State private var busy: ProviderID?
     @State private var task: Task<Void, Never>?
@@ -46,7 +47,8 @@ struct AccountsSection: View {
                     family: family,
                     registered: ProviderID.allCases,
                     claude: claudeEntries,
-                    codex: codexEntries
+                    codex: codexEntries,
+                    gemini: geminiEntries
                 )) { row in
                     rowView(row)
                 }
@@ -143,7 +145,9 @@ struct AccountsSection: View {
 
     @ViewBuilder
     private func renameButton(_ row: AccountRow) -> some View {
-        if AccountRow.family(of: row.id) == .claude || AccountRow.family(of: row.id) == .codex {
+        if AccountRow.family(of: row.id) == .claude
+            || AccountRow.family(of: row.id) == .codex
+            || AccountRow.family(of: row.id) == .gemini {
             let known = environment.accountNames.canRename(row.id)
             Button("Rename…") {
                 draft = environment.accountNames.name(for: row.id) ?? ""
@@ -255,6 +259,7 @@ struct AccountsSection: View {
     private func reload() async {
         claudeEntries = await environment.claudeAccounts.entries()
         codexEntries = await environment.codexAccounts.entries()
+        geminiEntries = await environment.geminiAccounts.entries()
         primaryGrant[.claude] = await environment.claudeAccounts.primaryHasPulseGrant()
         primaryGrant[.codex] = await environment.codexOAuthStore.hasGrant()
         await environment.bindAccountNames()
@@ -342,6 +347,16 @@ struct AccountsSection: View {
                 case .duplicate(let label):
                     return "\(label ?? "That account") is already connected. Nothing changed."
                 }
+            case .gemini:
+                switch try await environment.geminiAccounts.add(signIn: {
+                    try await GeminiOAuthSignInClient().signIn { NSWorkspace.shared.open($0) }
+                }) {
+                case .added(let label):
+                    relaunchNeeded = true
+                    return "Added \(label ?? "the account"). Relaunch for its tab and menu icon."
+                case .duplicate(let label):
+                    return "\(label ?? "That account") is already connected. Nothing changed."
+                }
             default:
                 switch try await environment.codexAccounts.add(signIn: {
                     try await CodexOAuthClient().signIn { NSWorkspace.shared.open($0) }
@@ -376,6 +391,13 @@ struct AccountsSection: View {
                 case .reconnected(let label): (outcomeLabel, matched) = (label, true)
                 case .mismatch(let label): (outcomeLabel, matched) = (label, false)
                 }
+            } else if let slot = row.geminiSlot {
+                switch try await environment.geminiAccounts.reconnect(slot: slot, signIn: {
+                    try await GeminiOAuthSignInClient().signIn { NSWorkspace.shared.open($0) }
+                }) {
+                case .reconnected(let label): (outcomeLabel, matched) = (label, true)
+                case .mismatch(let label): (outcomeLabel, matched) = (label, false)
+                }
             } else {
                 return "Nothing to reconnect."
             }
@@ -387,8 +409,13 @@ struct AccountsSection: View {
 
     private func perform(_ item: Confirm) {
         let family = AccountRow.family(of: item.account)
-        let row = AccountRow.rows(family: family, registered: ProviderID.allCases, claude: claudeEntries, codex: codexEntries)
-            .first { $0.id == item.account }
+        let row = AccountRow.rows(
+            family: family,
+            registered: ProviderID.allCases,
+            claude: claudeEntries,
+            codex: codexEntries,
+            gemini: geminiEntries
+        ).first { $0.id == item.account }
         Task { @MainActor in
             do {
                 switch item.kind {
@@ -399,10 +426,12 @@ struct AccountsSection: View {
                 case .disconnect:
                     if let uuid = row?.claudeUUID { await environment.claudeAccounts.disconnect(uuid: uuid) }
                     if let slot = row?.codexSlot { await environment.codexAccounts.disconnect(slot: slot) }
+                    if let slot = row?.geminiSlot { await environment.geminiAccounts.disconnect(slot: slot) }
                     note(family, "\(item.name) disconnected.")
                 case .remove:
                     if let uuid = row?.claudeUUID { try await environment.claudeAccounts.remove(uuid: uuid) }
                     if let slot = row?.codexSlot { try await environment.codexAccounts.remove(slot: slot) }
+                    if let slot = row?.geminiSlot { try await environment.geminiAccounts.remove(slot: slot) }
                     settings.enabledProviders.removeAll { $0 == item.account }
                     settings.menuBarProviders.remove(item.account)
                     environment.scheduler.syncLoops()
@@ -418,13 +447,19 @@ struct AccountsSection: View {
 
     private static func failure(_ error: Error, family: ProviderID) -> String {
         switch error {
-        case ClaudeAccounts.Failure.usageCheckFailed, CodexAccounts.AddFailure.usageCheckFailed:
+        case ClaudeAccounts.Failure.usageCheckFailed,
+             CodexAccounts.AddFailure.usageCheckFailed,
+             GeminiAccounts.AddFailure.usageCheckFailed:
             return "Couldn’t read that account’s usage. Nothing saved."
-        case CodexAccounts.AddFailure.unidentified:
+        case CodexAccounts.AddFailure.unidentified, GeminiAccounts.AddFailure.unidentified:
             return "Couldn’t identify that account. Nothing saved."
-        case CodexAccounts.AddFailure.slotCheckFailed:
+        case GeminiAccounts.AddFailure.missingOAuthClient:
+            return "Antigravity CLI (agy) not found on this Mac."
+        case CodexAccounts.AddFailure.slotCheckFailed, GeminiAccounts.AddFailure.slotCheckFailed:
             return "Couldn’t confirm a free Keychain slot. Nothing saved."
-        case ClaudeAccounts.Failure.stillConnected, CodexAccounts.AddFailure.stillConnected:
+        case ClaudeAccounts.Failure.stillConnected,
+             CodexAccounts.AddFailure.stillConnected,
+             GeminiAccounts.AddFailure.stillConnected:
             return "Disconnect the account before removing it."
         default:
             return family == .claude ? SignInMessages.claude(error) : SignInMessages.codex(error)
@@ -540,16 +575,21 @@ struct AccountRow: Identifiable, Equatable {
     let kind: Kind
     var claudeUUID: String?
     var codexSlot: String?
+    var geminiSlot: String?
 
     static func family(of id: ProviderID) -> ProviderID {
-        id.isClaudeConnected ? .claude : id.isCodexAccount ? .codex : id
+        if id.isClaudeConnected { return .claude }
+        if id.isCodexAccount { return .codex }
+        if id.isGeminiAccount { return .gemini }
+        return id
     }
 
     static func rows(
         family: ProviderID,
         registered: [ProviderID],
         claude: [ClaudeAccountEntry],
-        codex: [CodexAccountEntry]
+        codex: [CodexAccountEntry],
+        gemini: [GeminiAccountEntry] = []
     ) -> [AccountRow] {
         let firstCode: [ProviderID: String] = [.claude: "CLA", .codex: "CDX", .cursor: "CUR", .copilot: "COP", .gemini: "AGY", .grok: "GRK"]
         let names: [ProviderID: String] = [.claude: "Claude", .codex: "Codex", .cursor: "Cursor", .copilot: "Copilot", .gemini: "Antigravity", .grok: "Grok"]
@@ -575,6 +615,12 @@ struct AccountRow: Identifiable, Equatable {
                 row.codexSlot = e.slot
                 rows.append(row)
             }
+        } else if family == .gemini {
+            for (i, e) in gemini.enumerated() {
+                var row = connected(id: .geminiAccount(slot: e.slot), position: i + 2, label: e.label, disconnected: e.disconnected)
+                row.geminiSlot = e.slot
+                rows.append(row)
+            }
         }
         return rows
     }
@@ -583,7 +629,7 @@ struct AccountRow: Identifiable, Equatable {
 /// What each provider can honestly offer in Settings > Accounts.
 enum AccountCapability {
     static func canAddAccounts(_ family: ProviderID) -> Bool {
-        family == .claude || family == .codex
+        family == .claude || family == .codex || family == .gemini
     }
 
     /// The first row when Pulse holds its own grant for it.
@@ -615,8 +661,6 @@ enum AccountCapability {
             "One account only: Pulse has no Cursor sign-in of its own. It reads the session the Cursor app keeps on this Mac, so it can only show the account signed in there."
         case .copilot:
             "One account only: Pulse reads GitHub Copilot's own sign-in on this Mac and has no GitHub sign-in of its own yet. Whether Copilot's usage can be read with a grant made for Pulse is not established."
-        case .gemini:
-            "One account only: Pulse reads Antigravity CLI's (agy) sign-in on this Mac and has no Google sign-in of its own yet. Whether a separate Google grant for Pulse can read Antigravity quotas is not established."
         case .grok:
             "One account only: Pulse reads Grok CLI's (grok) sign-in from ~/.grok/auth.json on this Mac and has no xAI sign-in of its own."
         default:

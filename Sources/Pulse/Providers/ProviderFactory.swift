@@ -25,6 +25,8 @@ enum ProviderFactory {
         codexAccountEntries: [CodexAccountEntry] = [],
         claudeAccounts: ClaudeAccounts? = nil,
         claudeAccountEntries: [ClaudeAccountEntry] = [],
+        geminiAccounts: GeminiAccounts? = nil,
+        geminiAccountEntries: [GeminiAccountEntry] = [],
         registry: ProviderRegistry = .shared
     ) -> [any UsageProvider] {
         // Claude accounts are discovered from ~/.claude* at launch, so the
@@ -39,19 +41,26 @@ enum ProviderFactory {
         let codexProviders = codexAccounts.map {
             CodexAccountProvider.make(entries: codexAccountEntries, accounts: $0)
         } ?? []
-        registry.register(claudeAccounts: accounts.map(\.id) + claudeProviders.map(\.id), codexAccounts: codexProviders.map(\.id))
+        let geminiProviders = geminiAccounts.map {
+            GeminiAccountProvider.make(entries: geminiAccountEntries, accounts: $0)
+        } ?? []
+        registry.register(
+            claudeAccounts: accounts.map(\.id) + claudeProviders.map(\.id),
+            codexAccounts: codexProviders.map(\.id),
+            geminiAccounts: geminiProviders.map(\.id)
+        )
 
-        return accounts.map { ClaudeProvider(account: $0, pulseOAuthStore: pulseOAuthStore, captureTitles: captureTitles) }
-            + claudeProviders
-            + [
-                CodexProvider(codexOAuthStore: codexOAuthStore, accounts: codexAccounts),
-            ]
-            + codexProviders
-            + [
-                CursorProvider(),
-                CopilotProvider(),
-                GeminiProvider(),
-                GrokProvider(),
-            ]
+        var list: [any UsageProvider] = accounts.map {
+            ClaudeProvider(account: $0, pulseOAuthStore: pulseOAuthStore, captureTitles: captureTitles)
+        }
+        list.append(contentsOf: claudeProviders)
+        list.append(CodexProvider(codexOAuthStore: codexOAuthStore, accounts: codexAccounts))
+        list.append(contentsOf: codexProviders)
+        list.append(CursorProvider())
+        list.append(CopilotProvider())
+        list.append(GeminiProvider())
+        list.append(contentsOf: geminiProviders)
+        list.append(GrokProvider())
+        return list
     }
 }

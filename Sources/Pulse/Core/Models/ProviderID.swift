@@ -66,9 +66,9 @@ struct ProviderID: RawRepresentable, Codable, Sendable, Hashable, Identifiable, 
 
     var isClaudeConnected: Bool { rawValue.hasPrefix(Self.claudeConnectedPrefix) }
 
-    /// An account added in Settings > Accounts (Claude or Codex), as opposed
-    /// to a provider's own local login.
-    var isConnectedAccount: Bool { isClaudeConnected || isCodexAccount }
+    /// An account added in Settings > Accounts (Claude, Codex or Antigravity),
+    /// as opposed to a provider's own local login.
+    var isConnectedAccount: Bool { isClaudeConnected || isCodexAccount || isGeminiAccount }
 
     /// Prefix marking an extra Codex account added from Settings (JSB-112),
     /// e.g. `codexAccount.codex-b0d45d6` for Keychain slot `codex-b0d45d6`.
@@ -84,6 +84,17 @@ struct ProviderID: RawRepresentable, Codable, Sendable, Hashable, Identifiable, 
 
     /// `.codex` or one of its extra accounts: same limits, same layout rules.
     var isCodexFamily: Bool { self == .codex || isCodexAccount }
+
+    /// Prefix marking an extra Antigravity account added from Settings.
+    static let geminiAccountPrefix = "geminiAccount."
+
+    static func geminiAccount(slot: String) -> ProviderID {
+        ProviderID(rawValue: "\(geminiAccountPrefix)\(slot)")
+    }
+
+    var isGeminiAccount: Bool { rawValue.hasPrefix(Self.geminiAccountPrefix) }
+
+    var isGeminiFamily: Bool { self == .gemini || isGeminiAccount }
 
     static func < (lhs: ProviderID, rhs: ProviderID) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -114,30 +125,48 @@ final class ProviderRegistry: @unchecked Sendable {
 
     private var claudeAccounts: [ProviderID] = []
     private var codexAccounts: [ProviderID] = []
+    private var geminiAccounts: [ProviderID] = []
 
     /// Splices discovered Claude accounts in immediately after `.claude`, so
     /// the account tabs sit together and ahead of the other providers.
     /// Idempotent: calling it twice with the same accounts is a no-op. Keeps
-    /// the Codex accounts already registered.
+    /// the Codex and Antigravity accounts already registered.
     func register(claudeAccounts: [ProviderID]) {
         lock.lock()
         defer { lock.unlock() }
         self.claudeAccounts = claudeAccounts
-        storage = Self.ordered(claudeAccounts: claudeAccounts, codexAccounts: codexAccounts)
+        storage = Self.ordered(
+            claudeAccounts: claudeAccounts,
+            codexAccounts: codexAccounts,
+            geminiAccounts: geminiAccounts
+        )
     }
 
-    /// Both account families at once (JSB-112): extra Codex accounts sit right
-    /// after `.codex`, the same way Claude accounts follow `.claude`.
-    func register(claudeAccounts: [ProviderID], codexAccounts: [ProviderID]) {
+    /// All multi-account families at once: extra accounts sit right after their
+    /// built-in primary.
+    func register(
+        claudeAccounts: [ProviderID],
+        codexAccounts: [ProviderID],
+        geminiAccounts: [ProviderID] = []
+    ) {
         lock.lock()
         defer { lock.unlock() }
         self.claudeAccounts = claudeAccounts
         self.codexAccounts = codexAccounts
-        storage = Self.ordered(claudeAccounts: claudeAccounts, codexAccounts: codexAccounts)
+        self.geminiAccounts = geminiAccounts
+        storage = Self.ordered(
+            claudeAccounts: claudeAccounts,
+            codexAccounts: codexAccounts,
+            geminiAccounts: geminiAccounts
+        )
     }
 
     /// Canonical display order: each built-in followed by its own accounts.
-    static func ordered(claudeAccounts: [ProviderID], codexAccounts: [ProviderID]) -> [ProviderID] {
+    static func ordered(
+        claudeAccounts: [ProviderID],
+        codexAccounts: [ProviderID],
+        geminiAccounts: [ProviderID] = []
+    ) -> [ProviderID] {
         var ordered: [ProviderID] = []
         for builtIn in ProviderID.builtIns {
             ordered.append(builtIn)
@@ -145,6 +174,8 @@ final class ProviderRegistry: @unchecked Sendable {
                 ordered.append(contentsOf: claudeAccounts.filter { $0 != .claude })
             } else if builtIn == .codex {
                 ordered.append(contentsOf: codexAccounts.filter(\.isCodexAccount))
+            } else if builtIn == .gemini {
+                ordered.append(contentsOf: geminiAccounts.filter(\.isGeminiAccount))
             }
         }
         return ordered

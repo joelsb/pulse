@@ -20,6 +20,8 @@ final class AppEnvironment {
     let codexAccounts: CodexAccounts
     /// Connected Claude accounts (JSB-112), shared with their providers.
     let claudeAccounts: ClaudeAccounts
+    /// Extra Antigravity accounts beside `agy`'s local Keychain login.
+    let geminiAccounts: GeminiAccounts
     /// Names Joel gives his Claude and Codex accounts (JSB-112).
     let accountNames = AccountNames()
     /// The Mac's own Claude Code account uuid, read once at launch.
@@ -44,10 +46,12 @@ final class AppEnvironment {
         // never from `~/.claude-*` directories.
         let codexAccountEntries = CodexAccountIndex().load()
         let claudeAccountEntries = ClaudeAccountIndex().load()
+        let geminiAccountEntries = GeminiAccountIndex().load()
         let primaryClaude = ClaudeAccount.primary()
         ProviderRegistry.shared.register(
             claudeAccounts: [primaryClaude.id] + claudeAccountEntries.map { .claudeConnected(uuid: $0.uuid) },
-            codexAccounts: codexAccountEntries.map { .codexAccount(slot: $0.slot) }
+            codexAccounts: codexAccountEntries.map { .codexAccount(slot: $0.slot) },
+            geminiAccounts: geminiAccountEntries.map { .geminiAccount(slot: $0.slot) }
         )
 
         let settings = SettingsStore()
@@ -67,6 +71,13 @@ final class AppEnvironment {
         let claudeAccounts = ClaudeAccounts(store: pulseOAuthStore, primaryAccountUUIDs: {
             Set([primaryClaudeUUID].compactMap { $0 })
         })
+        let geminiAccounts = GeminiAccounts(primaryEmails: {
+            let auth = GeminiAuth()
+            if let raw = try? await auth.primaryEmail() {
+                return [raw.lowercased()]
+            }
+            return []
+        })
         let providers = ProviderFactory.makeAll(
             captureTitles: settings.useSessionTitles,
             pulseOAuthStore: pulseOAuthStore,
@@ -74,7 +85,9 @@ final class AppEnvironment {
             codexAccounts: codexAccounts,
             codexAccountEntries: codexAccountEntries,
             claudeAccounts: claudeAccounts,
-            claudeAccountEntries: claudeAccountEntries
+            claudeAccountEntries: claudeAccountEntries,
+            geminiAccounts: geminiAccounts,
+            geminiAccountEntries: geminiAccountEntries
         )
 
         self.settings = settings
@@ -84,6 +97,7 @@ final class AppEnvironment {
         self.codexOAuthStore = codexOAuthStore
         self.codexAccounts = codexAccounts
         self.claudeAccounts = claudeAccounts
+        self.geminiAccounts = geminiAccounts
         self.primaryClaudeUUID = primaryClaudeUUID
         self.providers = providers
         self.scheduler = RefreshScheduler(
@@ -123,6 +137,12 @@ final class AppEnvironment {
         }
         for entry in await codexAccounts.entries() {
             accountNames.bind(.codexAccount(slot: entry.slot), accountID: entry.accountID)
+        }
+        for entry in await geminiAccounts.entries() {
+            accountNames.bind(.geminiAccount(slot: entry.slot), accountID: entry.email)
+        }
+        if let primaryGemini = try? await GeminiAuth().primaryEmail() {
+            accountNames.bind(.gemini, accountID: primaryGemini.lowercased())
         }
         // The first Codex row is served by Pulse's own grant when it has one,
         // else by the Codex CLI's login (`CodexProvider.loadCandidates`).

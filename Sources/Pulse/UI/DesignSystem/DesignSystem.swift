@@ -100,6 +100,9 @@ enum PulseColor {
         // A ProviderID is no longer a closed enum, so this switch cannot be
         // exhaustive; the default is the real fallback for an id we do not
         // ship a colour for.
+        if id.isGeminiFamily {
+            return Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255)
+        }
         switch id {
         case .codex:
             return Color(nsColor: NSColor(name: nil) { appearance in
@@ -111,8 +114,6 @@ enum PulseColor {
             return Color(red: 0x8C / 255, green: 0x7C / 255, blue: 0xCD / 255)
         case .copilot:
             return Color(red: 0x6E / 255, green: 0x40 / 255, blue: 0xC9 / 255)
-        case .gemini:
-            return Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255)
         case .grok:
             return Color(red: 0x14 / 255, green: 0xB8 / 255, blue: 0xA6 / 255)
         default:

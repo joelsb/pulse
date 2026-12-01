@@ -63,10 +63,10 @@ struct ProviderOverviewRail: View {
     static func familyName(for id: ProviderID) -> String {
         if id.isClaudeAccount || id.isClaudeConnected { return "Claude" }
         if id.isCodexFamily { return "Codex" }
+        if id.isGeminiFamily { return "Antigravity" }
         switch id {
         case .cursor: return "Cursor"
         case .copilot: return "Copilot"
-        case .gemini: return "Antigravity"
         case .grok: return "Grok"
         default: return id.rawValue.capitalized
         }

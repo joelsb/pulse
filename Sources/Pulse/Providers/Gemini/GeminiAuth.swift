@@ -50,8 +50,8 @@ actor GeminiAuth {
     private let injectedOAuthClients: [GeminiOAuthClient]?
 
     init(
-        transport: any GeminiTransport,
-        setupHint: String,
+        transport: any GeminiTransport = GeminiURLSessionTransport(),
+        setupHint: String = "",
         keychainExists: (@Sendable () async -> Bool)? = nil,
         readKeychain: (@Sendable () async throws -> String)? = nil,
         oauthClients: [GeminiOAuthClient]? = nil
@@ -116,6 +116,14 @@ actor GeminiAuth {
 
     func accountLabel() -> String? {
         cachedEmail.flatMap(Self.maskedEmail)
+    }
+
+    func primaryEmail() async throws -> String? {
+        if let cachedEmail { return cachedEmail }
+        let raw = try await readKeychain()
+        guard let creds = Self.parseKeychainPayload(raw) else { return nil }
+        cachedEmail = creds.email
+        return creds.email
     }
 
     private func refresh(refreshToken: String, now: Date) async throws -> String {
