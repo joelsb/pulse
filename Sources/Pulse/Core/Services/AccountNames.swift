@@ -48,6 +48,7 @@ final class AccountNames {
     private static func family(of id: ProviderID) -> String? {
         if id == .claude || id.isClaudeConnected { return "claude" }
         if id == .codex || id.isCodexAccount { return "codex" }
+        if id == .gemini || id.isGeminiAccount { return "gemini" }
         return nil
     }
 }
