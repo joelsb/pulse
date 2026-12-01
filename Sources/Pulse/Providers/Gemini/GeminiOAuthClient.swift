@@ -51,8 +51,12 @@ enum GeminiOAuthClientLocator {
         guard !ids.isEmpty, !secrets.isEmpty else { return [] }
 
         var pairs: [GeminiOAuthClient] = []
-        for id in ids {
-            for secret in secrets {
+        // Positional pairs first: Go embeds clientID and clientSecret in matching order.
+        for i in 0..<min(ids.count, secrets.count) {
+            pairs.append(GeminiOAuthClient(clientID: ids[i], clientSecret: secrets[i]))
+        }
+        for (i, id) in ids.enumerated() {
+            for (j, secret) in secrets.enumerated() where i != j {
                 pairs.append(GeminiOAuthClient(clientID: id, clientSecret: secret))
                 if pairs.count >= 16 { return pairs }
             }

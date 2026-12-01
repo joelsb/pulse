@@ -69,16 +69,15 @@ struct GeminiOAuthSignInClient: Sendable {
     var http: HTTPClient = HTTPClient()
     var oauthClients: [GeminiOAuthClient]? = nil
 
-    private func primaryOAuthClient() throws -> GeminiOAuthClient {
+    private func signInClients() throws -> [GeminiOAuthClient] {
         let clients = oauthClients ?? GeminiOAuthClientLocator.discoverAll()
         // Prefer Antigravity's primary consumer client (107100...) when present.
-        if let preferred = clients.first(where: { $0.clientID.hasPrefix("107100") }) {
-            return preferred
-        }
-        guard let first = clients.first else {
+        let preferred = clients.filter { $0.clientID.hasPrefix("107100") }
+        if !preferred.isEmpty { return preferred }
+        guard let firstID = clients.first?.clientID else {
             throw GeminiAccounts.AddFailure.missingOAuthClient
         }
-        return first
+        return clients.filter { $0.clientID == firstID }
     }
 
     static func authorizeURL(clientID: String, pkce: ClaudeOAuthClient.PKCE) -> URL {
@@ -98,28 +97,40 @@ struct GeminiOAuthSignInClient: Sendable {
     }
 
     func signIn(openBrowser: @Sendable (URL) -> Void) async throws -> TokenPair {
-        let client = try primaryOAuthClient()
+        let candidates = try signInClients()
         let pkce = ClaudeOAuthClient.makePKCE()
         let listener = try LoopbackCallbackListener(port: Self.redirectPort)
         async let callback = listener.waitForCallback()
-        openBrowser(Self.authorizeURL(clientID: client.clientID, pkce: pkce))
+        openBrowser(Self.authorizeURL(clientID: candidates[0].clientID, pkce: pkce))
         let result = try await callback
         let code = try ClaudeOAuthClient.acceptCallback(result, pkce: pkce)
-        return try await exchange(code: code, verifier: pkce.verifier, client: client)
+        return try await exchange(code: code, verifier: pkce.verifier, candidates: candidates)
     }
 
-    private func exchange(code: String, verifier: String, client: GeminiOAuthClient) async throws -> TokenPair {
-        let form: [String: String] = [
-            "grant_type": "authorization_code",
-            "client_id": client.clientID,
-            "client_secret": client.clientSecret,
-            "code": code,
-            "code_verifier": verifier,
-            "redirect_uri": Self.redirectURI,
-        ]
-        let (status, data, _) = try await http.postFormRaw(Self.tokenEndpoint, headers: [:], form: form)
-        guard (200..<300).contains(status) else {
-            throw ProviderFetchError.http(status: status)
+    private func exchange(code: String, verifier: String, candidates: [GeminiOAuthClient]) async throws -> TokenPair {
+        var lastStatus = 401
+        var responseData: Data?
+        for client in candidates {
+            let form: [String: String] = [
+                "grant_type": "authorization_code",
+                "client_id": client.clientID,
+                "client_secret": client.clientSecret,
+                "code": code,
+                "code_verifier": verifier,
+                "redirect_uri": Self.redirectURI,
+            ]
+            let (status, data, _) = try await http.postFormRaw(Self.tokenEndpoint, headers: [:], form: form)
+            if (200..<300).contains(status) {
+                responseData = data
+                break
+            }
+            lastStatus = status
+            if status != 401 {
+                throw ProviderFetchError.http(status: status)
+            }
+        }
+        guard let data = responseData else {
+            throw ProviderFetchError.http(status: lastStatus)
         }
         let decoded = try JSONDecoder().decode(TokenResponse.self, from: data)
         guard let refreshToken = decoded.refreshToken, !refreshToken.isEmpty else {
