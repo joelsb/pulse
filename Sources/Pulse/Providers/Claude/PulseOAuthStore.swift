@@ -83,6 +83,14 @@ actor PulseOAuthStore {
     /// update with no re-sign-in needed, so nothing here is deleted.
     private var consecutiveRefreshFailures: [String: Int] = [:]
     private static let maxConsecutiveRefreshFailures = 3
+    /// After `maxConsecutiveRefreshFailures`, refreshing pauses this long and
+    /// then tries again. A pause, never a stop for the life of the process: a
+    /// sleep or Wi-Fi drop fails 3 attempts in seconds, and a permanent stop
+    /// let the grant expire and froze the account's usage until relaunch.
+    static let refreshCooldown: TimeInterval = 15 * 60
+    private var refreshPausedUntil: [String: Date] = [:]
+    /// Test seam for the refresh cooldown.
+    private let now: @Sendable () -> Date
     /// Refuses to ATTEMPT a refresh token this run already proved SUCCEEDED
     /// once (R2-S3). Coalescing (`inFlightRotations`) only protects callers
     /// that overlap IN TIME; a caller that read a pre-rotation `current`
@@ -115,8 +123,10 @@ actor PulseOAuthStore {
         oauthClient: ClaudeOAuthClient = ClaudeOAuthClient(),
         refreshOverride: (@Sendable (String) async throws -> ClaudeOAuthClient.TokenPair)? = nil,
         verifyOverride: (@Sendable (String) async -> Bool)? = nil,
-        secrets: (any SecretStore)? = nil
+        secrets: (any SecretStore)? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.now = now
         self.secrets = secrets ?? KeychainSecretStore(reader: keychain, writer: writer)
         self.oauthClient = oauthClient
         self.refreshOverride = refreshOverride
@@ -231,7 +241,7 @@ actor PulseOAuthStore {
             // "retry, never lose the durable pending copy" shape `rotate`
             // itself uses.
             try? await persist(current, accountUUID: accountUUID, service: Self.service)
-        } else if current.needsRefresh(), (consecutiveRefreshFailures[accountUUID] ?? 0) < Self.maxConsecutiveRefreshFailures {
+        } else if current.needsRefresh(now: now()), now() >= (refreshPausedUntil[accountUUID] ?? .distantPast) {
             // R2-S1: once this run has failed to refresh this account
             // `maxConsecutiveRefreshFailures` times in a row for a reason
             // that isn't `invalid_grant` (a wrong `client_id`, a persistent
@@ -344,6 +354,10 @@ actor PulseOAuthStore {
                 // mean "safe to retry forever with no backoff" — see
                 // `consecutiveRefreshFailures`'s doc comment.
                 consecutiveRefreshFailures[accountUUID, default: 0] += 1
+                if consecutiveRefreshFailures[accountUUID, default: 0] >= Self.maxConsecutiveRefreshFailures {
+                    consecutiveRefreshFailures[accountUUID] = 0
+                    refreshPausedUntil[accountUUID] = now().addingTimeInterval(Self.refreshCooldown)
+                }
             }
             throw error
         }

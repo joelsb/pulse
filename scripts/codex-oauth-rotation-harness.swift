@@ -556,6 +556,55 @@ func runMissingFieldsOnRefreshScenario() async {
     checkEqual(result?.accountID, oldAccountID, "scenario 15: a refresh response missing id_token must KEEP the old accountID, not drop it")
 }
 
+// Scenario 13: the bounded cap is a cooldown, not a stop for the life of the
+// process - after it passes, the next call must refresh again and recover.
+func runRefreshRetriesAfterCooldownScenario() async {
+    let account = scratchAccount("cooldown-retry")
+    let stuck = pair(access: "AT-13", refresh: "RT-13", expiresIn: 60)
+    do { try await seed(account: account, tokens: stuck) } catch {
+        failures.append("scenario 13: seeding failed: \(error)")
+        return
+    }
+
+    struct Offline: Error {}
+    let callCount = CountBox()
+    let online = FlagBox()
+    let clock = ClockBox()
+    let store = CodexOAuthStore(
+        account: account,
+        refreshOverride: { _ in
+            callCount.increment()
+            guard online.value else { throw Offline() }
+            return pair(access: "RECOVERED-AT-13", refresh: "RECOVERED-RT-13", expiresIn: 8 * 3600)
+        },
+        verifyOverride: { _ in true },
+        now: { clock.now }
+    )
+
+    for _ in 0..<10 { _ = await store.credentials() }
+    checkEqual(callCount.value, 3, "scenario 13: three failures in a row must pause refreshing")
+
+    online.set()
+    clock.advance(by: 60)
+    _ = await store.credentials()
+    checkEqual(callCount.value, 3, "scenario 13: refreshing must stay paused inside the cooldown")
+
+    clock.advance(by: 30 * 60)
+    let recovered = await store.credentials()
+    checkEqual(callCount.value, 4, "scenario 13: once the cooldown passes, the next call must try the refresh again")
+    checkEqual(recovered?.accessToken, "RECOVERED-AT-13", "scenario 13: the retry after the cooldown must hand out the refreshed pair")
+    let stalled = await store.refreshStalled()
+    check(!stalled, "scenario 13: refreshStalled() must clear once a retry succeeds")
+}
+
+/// A settable clock for the cooldown scenario.
+final class ClockBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date()
+    func advance(by seconds: TimeInterval) { lock.lock(); current = current.addingTimeInterval(seconds); lock.unlock() }
+    var now: Date { lock.lock(); defer { lock.unlock() }; return current }
+}
+
 final class CountBox: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -582,6 +631,7 @@ Task {
     await runUnpromotedPendingScenario()
     runExchangeRequestBodyScenario()
     await runBoundedRefreshFailuresScenario()
+    await runRefreshRetriesAfterCooldownScenario()
     await runConcurrentRotationScenario()
     await runRealisticLengthPayloadScenario()
     await runIDTokenNeverPersistedScenario()

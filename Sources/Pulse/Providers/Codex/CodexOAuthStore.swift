@@ -74,6 +74,13 @@ actor CodexOAuthStore {
     private var inFlightRotation: Task<Credentials?, Never>?
     private var consecutiveRefreshFailures = 0
     private static let maxConsecutiveRefreshFailures = 3
+    /// After `maxConsecutiveRefreshFailures`, refreshing pauses this long and
+    /// then tries again - a pause, never a stop for the life of the process,
+    /// or one sleep or Wi-Fi drop freezes the account's usage until relaunch.
+    static let refreshCooldown: TimeInterval = 15 * 60
+    private var refreshPausedUntil: Date?
+    /// Test seam for the refresh cooldown.
+    private let now: @Sendable () -> Date
     private var spentRefreshFingerprints: Set<String> = []
 
     init(
@@ -83,8 +90,10 @@ actor CodexOAuthStore {
         oauthClient: CodexOAuthClient = CodexOAuthClient(),
         refreshOverride: (@Sendable (String) async throws -> CodexOAuthClient.TokenPair)? = nil,
         verifyOverride: (@Sendable (Credentials) async -> Bool)? = nil,
-        secrets: (any SecretStore)? = nil
+        secrets: (any SecretStore)? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.now = now
         self.account = account
         self.secrets = secrets ?? KeychainSecretStore(reader: keychain, writer: writer)
         self.oauthClient = oauthClient
@@ -148,7 +157,7 @@ actor CodexOAuthStore {
         if picked.isUnpromotedPending {
             guard await verifies(current) else { return nil }
             try? await persist(current, service: Self.service)
-        } else if current.needsRefresh(), consecutiveRefreshFailures < Self.maxConsecutiveRefreshFailures {
+        } else if current.needsRefresh(now: now()), !refreshStalled() {
             if let rotated = await rotateCoalesced(current: current) {
                 current = rotated
             }
@@ -174,7 +183,7 @@ actor CodexOAuthStore {
     /// Whether rotation has stopped retrying this run (R2-S1's bounded cap) —
     /// exposed so callers outside the store (`CodexProvider`) can name the
     /// right cause instead of guessing from a generic 401/`notLoggedIn`.
-    func refreshStalled() -> Bool { consecutiveRefreshFailures >= Self.maxConsecutiveRefreshFailures }
+    func refreshStalled() -> Bool { refreshPausedUntil.map { now() < $0 } ?? false }
 
     private func rotateCoalesced(current: Credentials) async -> Credentials? {
         if let inFlight = inFlightRotation { return await inFlight.value }
@@ -208,6 +217,10 @@ actor CodexOAuthStore {
                 await clearGrant()
             } else {
                 consecutiveRefreshFailures += 1
+                if consecutiveRefreshFailures >= Self.maxConsecutiveRefreshFailures {
+                    consecutiveRefreshFailures = 0
+                    refreshPausedUntil = now().addingTimeInterval(Self.refreshCooldown)
+                }
             }
             throw error
         }
@@ -223,6 +236,7 @@ actor CodexOAuthStore {
             spentRefreshFingerprints.insert(fingerprint)
         }
         consecutiveRefreshFailures = 0
+        refreshPausedUntil = nil
         // Review B1: merge into `current`, never replace it wholesale.
         // `tokens.refreshToken`/`tokens.idToken` can legitimately be empty on
         // a refresh response (see `CodexOAuthClient.refresh`'s doc comment) -
