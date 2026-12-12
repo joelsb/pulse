@@ -32,7 +32,7 @@ Connected accounts have no other token source (no Claude Code, jcode or pi fallb
 The cap is now a 15 minute cooldown (`refreshCooldown`): after 3 failures in a row the account pauses, then the next call tries again.
 Same change in `CodexOAuthStore`, where `refreshStalled()` now means "inside the cooldown".
 Both verifiers also lacked `SecretStore.swift` in their source lists and no longer compiled; added.
-Commit: see `git log --grep "refresh cap"` on the branch merged from `fix/connected-claude-refresh`.
+Commit: 098ad38.
 
 ## Proof
 
