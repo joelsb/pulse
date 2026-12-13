@@ -8,7 +8,7 @@ import Testing
 struct PanelLayoutStabilityTests {
     @Test func panelChromeDisablesHostingViewWindowSizingOptions() throws {
         let chrome = PanelChromeView(rootView: Text("Pulse"))
-        let hosting = try #require(Self.firstHostingView(in: chrome))
+        let hosting: NSHostingView<Text> = try #require(Self.firstHostingView(in: chrome))
         #expect(hosting.sizingOptions == [])
     }
 

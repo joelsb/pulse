@@ -504,7 +504,7 @@ struct CopilotDescriptorTests {
         #expect(provider.descriptor.appBundleID == nil)
         #expect(provider.descriptor.webURL.absoluteString == "https://github.com/settings/copilot")
         #expect(provider.descriptor.setupHint == "Sign in to GitHub Copilot in your editor to start tracking.")
-        // Canonical order: Claude / Codex / Cursor / Copilot / Gemini.
-        #expect(ProviderID.allCases == [.claude, .codex, .cursor, .copilot, .gemini])
+        // Canonical order: Claude / Codex / Cursor / Copilot / Gemini / Grok.
+        #expect(ProviderID.allCases == [.claude, .codex, .cursor, .copilot, .gemini, .grok])
     }
 }

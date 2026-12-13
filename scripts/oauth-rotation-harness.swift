@@ -436,6 +436,49 @@ func runBoundedRefreshFailuresScenario() async {
     check(stillHasGrant, "scenario 10: a bounded-out refresh failure must NOT mark the grant dead")
 }
 
+// ------------------------------------------------------------ Scenario 13
+// The cap from scenario 10 must be a COOLDOWN, not a stop for the life of the
+// process. A Mac that sleeps or drops Wi-Fi fails 3 refreshes in a row in
+// seconds; with a lifetime stop the grant then expires and the account's
+// usage freezes until Pulse is relaunched (seen live: two accounts frozen for
+// days). After the cooldown passes, the next call must try again and recover.
+
+func runRefreshRetriesAfterCooldownScenario() async {
+    let account = scratchAccount("cooldown-retry")
+    let stuck = pair(access: "AT-13", refresh: "RT-13", expiresIn: 60)
+    do { try await seed(account: account, tokens: stuck) } catch {
+        failures.append("scenario 13: seeding failed: \(error)")
+        return
+    }
+
+    struct Offline: Error {}
+    let callCount = CountBox()
+    let online = FlagBox()
+    let clock = ClockBox()
+    let store = PulseOAuthStore(
+        refreshOverride: { _ in
+            callCount.increment()
+            guard online.value else { throw Offline() }
+            return pair(access: "RECOVERED-AT-13", refresh: "RECOVERED-RT-13", expiresIn: 8 * 3600)
+        },
+        verifyOverride: { _ in true },
+        now: { clock.now }
+    )
+
+    for _ in 0..<10 { _ = await store.credentials(forAccountUUID: account) }
+    checkEqual(callCount.value, 3, "scenario 13: three failures in a row must pause refreshing")
+
+    online.set()
+    clock.advance(by: 60)
+    _ = await store.credentials(forAccountUUID: account)
+    checkEqual(callCount.value, 3, "scenario 13: refreshing must stay paused inside the cooldown")
+
+    clock.advance(by: 30 * 60)
+    let recovered = await store.credentials(forAccountUUID: account)
+    checkEqual(callCount.value, 4, "scenario 13: once the cooldown passes, the next call must try the refresh again")
+    checkEqual(recovered?.accessToken, "RECOVERED-AT-13", "scenario 13: the retry after the cooldown must hand out the refreshed pair")
+}
+
 // ------------------------------------------------------------ Scenario 11 (R2-S3)
 // N concurrent callers racing to rotate the SAME account must trigger
 // exactly ONE refresh call and end on exactly ONE consistent pair - whether
@@ -534,6 +577,14 @@ final class CountBox: @unchecked Sendable {
     var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }
 
+/// A settable clock for the cooldown scenario.
+final class ClockBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date()
+    func advance(by seconds: TimeInterval) { lock.lock(); current = current.addingTimeInterval(seconds); lock.unlock() }
+    var now: Date { lock.lock(); defer { lock.unlock() }; return current }
+}
+
 /// A locked bool, since the refresh override runs off-actor and Swift 6
 /// won't let a plain closure mutate a captured `var` across that boundary.
 final class FlagBox: @unchecked Sendable {
@@ -555,6 +606,7 @@ Task {
     await runUnpromotedPendingScenario()
     runExchangeRequestBodyScenario()
     await runBoundedRefreshFailuresScenario()
+    await runRefreshRetriesAfterCooldownScenario()
     await runConcurrentRotationScenario()
     await runRealisticLengthPayloadScenario()
     semaphore.signal()

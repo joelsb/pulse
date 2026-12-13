@@ -111,6 +111,7 @@ SOURCES=(
   "Sources/Pulse/Core/Services/Formatters.swift"
   "Sources/Pulse/Core/Services/KeychainReader.swift"
   "Sources/Pulse/Core/Services/KeychainWriter.swift"
+  "Sources/Pulse/Core/Services/SecretStore.swift"
   "Sources/Pulse/Core/Services/AppPaths.swift"
   "Sources/Pulse/Providers/Claude/ClaudeOAuthClient.swift"
   "Sources/Pulse/Providers/Claude/ClaudeUsageAPI.swift"
