@@ -232,13 +232,14 @@ struct AccountRowTests {
         #expect(codex.map(\.kind) == [.local, .connected(disconnected: true)])
         #expect(codex[1].codexSlot == "codex-1111111")
 
-        // Cursor, Copilot, Gemini: only the tool's own login, with a reason.
+        // Cursor, Copilot, Grok: only the tool's own login, with a reason.
         #expect(AccountRow.rows(family: .cursor, registered: [.cursor], claude: claude, codex: []).map(\.kind) == [.local])
-        for family in [ProviderID.cursor, .copilot, .gemini] {
+        for family in [ProviderID.cursor, .copilot, .grok] {
             #expect(!AccountCapability.canAddAccounts(family))
             #expect(AccountCapability.unavailableReason(family)?.hasPrefix("One account only:") == true)
         }
         #expect(AccountCapability.canAddAccounts(.claude) && AccountCapability.unavailableReason(.claude) == nil)
+        #expect(AccountCapability.canAddAccounts(.gemini) && AccountCapability.unavailableReason(.gemini) == nil)
     }
 
     @Test func connectedClaudeAccountsGetTheirOwnStableAccent() {

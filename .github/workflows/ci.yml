@@ -34,7 +34,7 @@ jobs:
         run: swift build
 
       - name: Test
-        run: swift test
+        run: swift test --no-parallel
 
       # Source-level guards for defects that compile and pass tests: a UI
       # surface bypassing the gauge-direction setting, a Spacer that stops the
