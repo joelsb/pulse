@@ -9,6 +9,7 @@ Stack: Swift 6.2 SwiftPM package (`Package.swift`), SwiftUI, macOS 26, installed
 - Minimum code that solves the stated task. No speculative features, no drive-by refactors.
 - `swift test` fails locally on CommandLineTools without Xcode (`no such module 'Testing'`), so never report it as a code failure and never skip testing because of it. Test locally with a standalone `swiftc -swift-version 6` harness that compiles the real sources, the pattern in `scripts/verify-rate-limit-backoff.sh` and the other `scripts/verify-*.sh`. CI (`.github/workflows/ci.yml`) runs `swift test`.
 - `scripts/check-gauge-direction.py` reads `Sources/Pulse/UI/StatusBar/StatusBarLabelView.swift` directly for `GaugeDirection` and `displayValue`. Keep those references in that file; moving them into a helper fails the guard.
+- Before reading code to debug the installed app, run `defaults read /Applications/Pulse.app/Contents/Info PulseGitCommit` and `defaults read /Applications/Pulse.app/Contents/Info PulseGitBranch` and check out that commit, never debug from your branch tip.
 - Any menu bar visual change: after relaunching `/Applications/Pulse.app`, capture the top-right menu bar strip with `mac-tools` (`~/.agents/skills/mac-tools/SKILL.md`), `cd ~/MYNE/Projects/mac-tools && ./screenshot.js --region <screen width - 700>,0,700,30`, and read the image before reporting done.
 
 ## Commands

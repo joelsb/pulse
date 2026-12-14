@@ -82,6 +82,17 @@ sign_path() {
     codesign --force $CODESIGN_OPTS --sign "$SIGN_IDENTITY" "$1"
 }
 
+# Record the source branch + commit in an Info.plist (must run before signing).
+# plutil -replace adds the key or overwrites an older value.
+stamp_git_info() {  # stamp_git_info <Info.plist>
+    local branch commit
+    branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2> /dev/null || echo unknown)"
+    commit="$(git -C "$REPO_ROOT" rev-parse HEAD 2> /dev/null || echo unknown)"
+    plutil -replace PulseGitBranch -string "$branch" "$1"
+    plutil -replace PulseGitCommit -string "$commit" "$1"
+    ok "stamped ${branch} @ ${commit:0:12}"
+}
+
 # Submit a container (.zip/.dmg) to the notary service, wait, then staple the
 # ticket onto a target (the .app or the .dmg — you cannot staple a .zip).
 notarize_container() {  # notarize_container <submit-target> <staple-target>
@@ -169,6 +180,7 @@ if [ "$DO_UPDATE_BINARY" -eq 1 ]; then
             "${TARGET}/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
     fi
     ok "binary + resource bundle copied into ${TARGET}"
+    stamp_git_info "${TARGET}/Contents/Info.plist"
 
     codesign --force --sign - "$TARGET"
     codesign --verify --strict "$TARGET" || die "codesign verification failed"
@@ -280,6 +292,7 @@ cat > "${CONTENTS}/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+stamp_git_info "${CONTENTS}/Info.plist"
 plutil -lint "${CONTENTS}/Info.plist" > /dev/null || die "Info.plist failed plutil -lint"
 
 printf 'APPL????' > "${CONTENTS}/PkgInfo"
