@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Pulse's own Claude OAuth grants, one per Anthropic account, persisted in
 /// the Keychain and refreshed by Pulse on its own schedule — no Claude Code,
@@ -345,7 +346,9 @@ actor PulseOAuthStore {
             // discarded) — deleting a still-working grant's Keychain items on
             // any 400 whatsoever, including one that has nothing to do with
             // the grant being dead.
+            let account = String(accountUUID.prefix(8))
             if Self.isDeadGrantError(error) {
+                Self.log.error("claude refresh failed: grant dead (invalid_grant), clearing account=\(account, privacy: .public)")
                 deadGrants.insert(accountUUID)
                 await clearGrant(accountUUID: accountUUID)
             } else {
@@ -354,9 +357,12 @@ actor PulseOAuthStore {
                 // mean "safe to retry forever with no backoff" — see
                 // `consecutiveRefreshFailures`'s doc comment.
                 consecutiveRefreshFailures[accountUUID, default: 0] += 1
-                if consecutiveRefreshFailures[accountUUID, default: 0] >= Self.maxConsecutiveRefreshFailures {
+                let failures = consecutiveRefreshFailures[accountUUID, default: 0]
+                Self.log.error("claude refresh failed: account=\(account, privacy: .public) error=\(Self.failureKind(error), privacy: .public) consecutive=\(failures, privacy: .public)")
+                if failures >= Self.maxConsecutiveRefreshFailures {
                     consecutiveRefreshFailures[accountUUID] = 0
                     refreshPausedUntil[accountUUID] = now().addingTimeInterval(Self.refreshCooldown)
+                    Self.log.error("claude refresh paused: account=\(account, privacy: .public) cooldown=\(Int(Self.refreshCooldown), privacy: .public)s after \(failures, privacy: .public) failures")
                 }
             }
             throw error
@@ -383,6 +389,11 @@ actor PulseOAuthStore {
         // The refresh call itself succeeded, so whatever streak of failures
         // this account had is over — regardless of what verification below
         // decides.
+        let priorFailures = consecutiveRefreshFailures[accountUUID] ?? 0
+        let wasPaused = refreshPausedUntil.removeValue(forKey: accountUUID) != nil
+        if priorFailures > 0 || wasPaused {
+            Self.log.notice("claude refresh recovered: account=\(String(accountUUID.prefix(8)), privacy: .public) after \(priorFailures, privacy: .public) failures since last pause")
+        }
         consecutiveRefreshFailures[accountUUID] = 0
         let rotated = Credentials(
             accessToken: tokens.accessToken,
@@ -419,6 +430,24 @@ actor PulseOAuthStore {
     /// like any other non-`invalidGrant` case would.
     private static func isDeadGrantError(_ error: Error) -> Bool {
         (error as? ClaudeOAuthClient.TokenEndpointError)?.isPermanentlyDead ?? false
+    }
+
+    /// Unified log channel: `log show --predicate 'subsystem == "de.byte.pulse"'`.
+    /// Never log a token, a refresh token or a full email here.
+    private static let log = Logger(subsystem: "de.byte.pulse", category: "oauth")
+
+    /// Error class and HTTP status only, never the error's text: a provider
+    /// message is not ours to vouch for.
+    private static func failureKind(_ error: Error) -> String {
+        switch error {
+        case ClaudeOAuthClient.TokenEndpointError.invalidGrant: return "invalid_grant"
+        case ClaudeOAuthClient.TokenEndpointError.other(let status): return "http \(status)"
+        case ProviderFetchError.http(let status): return "http \(status)"
+        case ProviderFetchError.rateLimited: return "http 429"
+        case let error as ProviderFetchError: return String(String(describing: error).prefix { $0 != "(" })
+        case let error as URLError: return "URLError \(error.code.rawValue)"
+        default: return String(describing: type(of: error))
+        }
     }
 
     /// The durable half of B1: deletes both Keychain items for `accountUUID`
