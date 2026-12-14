@@ -16,7 +16,7 @@ Stack: Swift 6.2 SwiftPM package (`Package.swift`), SwiftUI, macOS 26, installed
 
 | What | Command |
 |---|---|
-| local gate (guards + debug build), run before "done" | `bash scripts/check.sh` |
+| local gate (guards, debug build, OAuth rotation verifiers on the real Keychain, so never in CI), run before "done" | `bash scripts/check.sh` |
 | replace the binary in the installed app, re-sign, relaunch | `bash scripts/build-app.sh --update-binary` |
 | build the app bundle (add `--install` to replace `/Applications/Pulse.app`) | `bash scripts/build-app.sh` |
 | 429 / Retry-After planted-defect verifier | `bash scripts/verify-rate-limit-backoff.sh` |
