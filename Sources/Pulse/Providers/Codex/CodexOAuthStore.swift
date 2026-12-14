@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Pulse's own Codex OAuth grant, persisted in the Keychain and refreshed by
 /// Pulse on its own schedule - JSB-9, the same shape as `PulseOAuthStore`
@@ -213,13 +214,17 @@ actor CodexOAuthStore {
             }
         } catch {
             if Self.isDeadGrantError(error) {
+                Self.log.error("codex refresh failed: grant dead (invalid_grant), clearing slot=\(self.account, privacy: .public)")
                 dead = true
                 await clearGrant()
             } else {
                 consecutiveRefreshFailures += 1
-                if consecutiveRefreshFailures >= Self.maxConsecutiveRefreshFailures {
+                let failures = consecutiveRefreshFailures
+                Self.log.error("codex refresh failed: slot=\(self.account, privacy: .public) error=\(Self.failureKind(error), privacy: .public) consecutive=\(failures, privacy: .public)")
+                if failures >= Self.maxConsecutiveRefreshFailures {
                     consecutiveRefreshFailures = 0
                     refreshPausedUntil = now().addingTimeInterval(Self.refreshCooldown)
+                    Self.log.error("codex refresh paused: slot=\(self.account, privacy: .public) cooldown=\(Int(Self.refreshCooldown), privacy: .public)s after \(failures, privacy: .public) failures")
                 }
             }
             throw error
@@ -234,6 +239,9 @@ actor CodexOAuthStore {
         // refresh token, which is a legal, unremarkable response shape.
         if !tokens.refreshToken.isEmpty, tokens.refreshToken != current.refreshToken {
             spentRefreshFingerprints.insert(fingerprint)
+        }
+        if consecutiveRefreshFailures > 0 || refreshPausedUntil != nil {
+            Self.log.notice("codex refresh recovered: slot=\(self.account, privacy: .public) after \(self.consecutiveRefreshFailures, privacy: .public) failures since last pause")
         }
         consecutiveRefreshFailures = 0
         refreshPausedUntil = nil
@@ -261,6 +269,23 @@ actor CodexOAuthStore {
 
     private static func isDeadGrantError(_ error: Error) -> Bool {
         (error as? CodexOAuthClient.TokenEndpointError)?.isPermanentlyDead ?? false
+    }
+
+    /// Unified log channel: `log show --predicate 'subsystem == "de.byte.pulse"'`.
+    /// Never log a token, a refresh token or a full email here.
+    private static let log = Logger(subsystem: "de.byte.pulse", category: "oauth")
+
+    /// Error class and HTTP status only, never the error's text.
+    private static func failureKind(_ error: Error) -> String {
+        switch error {
+        case CodexOAuthClient.TokenEndpointError.invalidGrant: return "invalid_grant"
+        case CodexOAuthClient.TokenEndpointError.other(let status): return "http \(status)"
+        case ProviderFetchError.http(let status): return "http \(status)"
+        case ProviderFetchError.rateLimited: return "http 429"
+        case let error as ProviderFetchError: return String(String(describing: error).prefix { $0 != "(" })
+        case let error as URLError: return "URLError \(error.code.rawValue)"
+        default: return String(describing: type(of: error))
+        }
     }
 
     /// Settings > Disconnect: deletes this store's own two Keychain items.
