@@ -1,8 +1,6 @@
 import Foundation
 
-/// Gemini / Antigravity quota via Google's `daily-cloudcode-pa` private API,
-/// authenticated with Antigravity CLI's (`agy`) Keychain session.
-/// Quota-only by design: exposes per-model rolling 5h quotas, plan, and account.
+/// Primary Antigravity quota from `agy usage`, with legacy API fallback.
 actor GeminiProvider: UsageProvider {
     private static let setupHintText = "Run `agy` and sign in with Google to start tracking."
 
@@ -18,6 +16,7 @@ actor GeminiProvider: UsageProvider {
 
     private let auth: GeminiAuth
     private let api: GeminiQuotaAPI
+    private let cliAvailable: @Sendable () -> Bool
     private let fetchUsageSummary: @Sendable () async -> String?
 
     init(
@@ -25,6 +24,7 @@ actor GeminiProvider: UsageProvider {
         keychainExists: (@Sendable () async -> Bool)? = nil,
         readKeychain: (@Sendable () async throws -> String)? = nil,
         oauthClients: [GeminiOAuthClient]? = nil,
+        cliAvailable: @escaping @Sendable () -> Bool = { GeminiProvider.cliBinary() != nil },
         fetchUsageSummary: (@Sendable () async -> String?)? = nil
     ) {
         self.auth = GeminiAuth(
@@ -35,14 +35,26 @@ actor GeminiProvider: UsageProvider {
             oauthClients: oauthClients
         )
         self.api = GeminiQuotaAPI(transport: transport)
+        self.cliAvailable = cliAvailable
         self.fetchUsageSummary = fetchUsageSummary ?? Self.defaultFetchUsageSummary
     }
 
     func probeConnection() async -> ProviderConnection {
-        await auth.probe()
+        if cliAvailable() { return .available }
+        return await auth.probe()
     }
 
     func fetch() async throws -> UsageSnapshot {
+        if let output = await fetchUsageSummary() {
+            let windows = GeminiQuotaAPI.summaryWindows(from: GeminiQuotaAPI.parseUsageSummary(output))
+            if windows.primary != nil || windows.secondary != nil {
+                var snapshot = UsageSnapshot(providerID: .gemini)
+                snapshot.primary = windows.primary
+                snapshot.secondary = windows.secondary
+                snapshot.extraWindows = windows.extras
+                return snapshot
+            }
+        }
         do {
             return try await fetchOnce()
         } catch ProviderFetchError.unauthorized {
@@ -64,30 +76,8 @@ actor GeminiProvider: UsageProvider {
             return snapshot
         }
 
-        async let bucketsTask = api.retrieveUserQuota(token: token, project: project)
-        async let summaryTask = fetchUsageSummary()
-
-        let buckets = try await bucketsTask
-        let summaryOutput = await summaryTask
-        let summary = summaryOutput.map { GeminiQuotaAPI.summaryWindows(from: GeminiQuotaAPI.parseUsageSummary($0)) }
+        let buckets = try await api.retrieveUserQuota(token: token, project: project)
         var modelWindows = GeminiQuotaAPI.quotaWindows(from: buckets)
-
-        if let summary, summary.primary != nil || summary.secondary != nil {
-            snapshot.primary = summary.primary ?? modelWindows.first.map {
-                LimitWindow(
-                    id: "session",
-                    title: "5-Hour Session",
-                    systemImage: "gauge",
-                    utilization: $0.utilization,
-                    resetsAt: $0.resetsAt,
-                    windowDuration: $0.windowDuration,
-                    detail: $0.title
-                )
-            }
-            snapshot.secondary = summary.secondary
-            snapshot.extraWindows = summary.extras + modelWindows
-            return snapshot
-        }
 
         guard !modelWindows.isEmpty else {
             snapshot.statusNotes.append("No quota data yet")
@@ -108,20 +98,20 @@ actor GeminiProvider: UsageProvider {
         return snapshot
     }
 
-    /// Runs `agy -p /usage` (a local slash command that prints TSV rows for
-    /// Gemini Models and Claude/GPT Weekly + 5-Hour limits) with a 10s timeout.
-    /// Returns nil on failure so `fetchOnce` falls back cleanly to per-model buckets.
-    private static func defaultFetchUsageSummary() async -> String? {
+    private static func cliBinary() -> URL? {
         let fm = FileManager.default
-        guard let binary = GeminiOAuthClientLocator.candidateBinaries(fileManager: fm).first(where: { fm.isExecutableFile(atPath: $0.path) }) else {
-            return nil
-        }
+        return GeminiOAuthClientLocator.candidateBinaries(fileManager: fm)
+            .first { fm.isExecutableFile(atPath: $0.path) }
+    }
+
+    private static func defaultFetchUsageSummary() async -> String? {
+        guard let binary = cliBinary() else { return nil }
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let proc = Process()
                 proc.executableURL = binary
-                proc.arguments = ["-p", "/usage"]
+                proc.arguments = ["usage"]
                 let out = Pipe()
                 proc.standardOutput = out
                 proc.standardError = FileHandle.nullDevice

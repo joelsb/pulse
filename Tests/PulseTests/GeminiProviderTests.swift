@@ -153,11 +153,29 @@ struct GeminiCredentialsTests {
 
 @Suite("GeminiProbe")
 struct GeminiProbeTests {
-    @Test func notConnectedWhenKeychainItemMissing() async {
+    @Test func signedInCLIWithoutLegacyKeychain() async throws {
+        let provider = GeminiProvider(
+            keychainExists: { false },
+            readKeychain: { throw KeychainReader.Failure.itemNotFound },
+            cliAvailable: { true },
+            fetchUsageSummary: {
+                "Gemini Models\tWeekly Limit Remaining\t76%\t2026-12-22T09:54:00Z\nGemini Models\tFive Hour Limit Remaining\t62%\t2026-12-20T02:43:38Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t"
+            }
+        )
+        #expect(await provider.probeConnection() == .available)
+        let snapshot = try await provider.fetch()
+        #expect(snapshot.primary?.utilization == 38)
+        #expect(snapshot.secondary?.utilization == 24)
+        #expect(snapshot.extraWindows.first?.utilization == 0)
+    }
+
+    @Test func notConnectedWhenCLIAndKeychainMissing() async {
         let provider = GeminiProvider(
             transport: GeminiStubTransport(),
             keychainExists: { false },
-            readKeychain: { throw KeychainReader.Failure.itemNotFound }
+            readKeychain: { throw KeychainReader.Failure.itemNotFound },
+            cliAvailable: { false },
+            fetchUsageSummary: { nil }
         )
         let connection = await provider.probeConnection()
         #expect(connection == .notConnected(hint: "Run `agy` and sign in with Google to start tracking."))
@@ -167,7 +185,9 @@ struct GeminiProbeTests {
         let provider = GeminiProvider(
             transport: GeminiStubTransport(),
             keychainExists: { true },
-            readKeychain: { makeAgyPayload() }
+            readKeychain: { makeAgyPayload() },
+            cliAvailable: { false },
+            fetchUsageSummary: { nil }
         )
         #expect(await provider.probeConnection() == .available)
     }
@@ -407,7 +427,9 @@ struct GeminiFetchTests {
                 "daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota": (200, Data(quota.utf8)),
             ]),
             keychainExists: { true },
-            readKeychain: { makeAgyPayload(email: "developer@example.com") }
+            readKeychain: { makeAgyPayload(email: "developer@example.com") },
+            cliAvailable: { false },
+            fetchUsageSummary: { nil }
         )
 
         let snapshot = try await provider.fetch()
@@ -433,7 +455,9 @@ struct GeminiFetchTests {
                 ":loadCodeAssist": (200, Data(#"{"currentTier":{"id":"free-tier"}}"#.utf8)),
             ]),
             keychainExists: { true },
-            readKeychain: { makeAgyPayload() }
+            readKeychain: { makeAgyPayload() },
+            cliAvailable: { false },
+            fetchUsageSummary: { nil }
         )
         let snapshot = try await provider.fetch()
         #expect(snapshot.plan == "Free")
@@ -449,7 +473,9 @@ struct GeminiFetchTests {
                     ":retrieveUserQuota": (status, Data("{}".utf8)),
                 ]),
                 keychainExists: { true },
-                readKeychain: { makeAgyPayload() }
+                readKeychain: { makeAgyPayload() },
+                cliAvailable: { false },
+                fetchUsageSummary: { nil }
             )
             await #expect(throws: ProviderFetchError.dataUnavailable(description: "Gemini quota API unavailable for this account")) {
                 _ = try await provider.fetch()
@@ -463,7 +489,9 @@ struct GeminiFetchTests {
                 ":loadCodeAssist": (401, Data("{}".utf8)),
             ]),
             keychainExists: { true },
-            readKeychain: { makeAgyPayload() }
+            readKeychain: { makeAgyPayload() },
+            cliAvailable: { false },
+            fetchUsageSummary: { nil }
         )
         await #expect(throws: ProviderFetchError.unauthorized) {
             _ = try await provider.fetch()
