@@ -4,6 +4,7 @@ Diagnosed errors: symptom, wrong diagnosis it invites, mechanism, fix, proof, st
 
 | Date | File | Symptom | Status |
 |---|---|---|---|
+| 2026-12-19 | [2026-12-19-agy-primary-probe.md](2026-12-19-agy-primary-probe.md) | Signed-in agy blocked by legacy Keychain probe | proven working |
 | 2026-12-12 | [2026-12-12-oauth-refresh-cap-froze-account-usage.md](2026-12-12-oauth-refresh-cap-froze-account-usage.md) | Connected Claude accounts showed days-old usage; Pulse grants expired, refresh had stopped after 3 failures for the life of the process | fixed, verified in harness |
 | 2026-12-01 | [2026-12-01-panel-account-switch-layout-crash.md](2026-12-01-panel-account-switch-layout-crash.md) | Panel freezes and crashes with SIGABRT (`_postWindowNeedsUpdateConstraints` loop) when switching accounts | fixed, verified in harness |
 | 2026-11-21 | [2026-11-21-settings-form-clipped-by-fixed-size-toggles.md](2026-11-21-settings-form-clipped-by-fixed-size-toggles.md) | Settings window cut off on both sides; Form 744pt wide inside the 500pt window | fixed, seen in isolated real window |
