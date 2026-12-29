@@ -6,21 +6,40 @@ struct ProviderDetailView: View {
     let descriptor: ProviderDescriptor
     let record: ProviderRecord
     let settings: SettingsStore
+    let accountCosts: AccountCostStore
     let retry: () -> Void
     let openSettings: () -> Void
 
     var body: some View {
-        switch record.displayState {
-        case .loading:
-            ProviderLoadingView(descriptor: descriptor)
-        case .notConnected(let hint):
-            NotConnectedView(descriptor: descriptor, hint: hint, openSettings: openSettings)
-        case .error(let error):
-            ProviderErrorView(descriptor: descriptor, error: error, retry: retry)
-        case .data:
-            if let snapshot = record.snapshot {
-                cards(for: snapshot)
+        VStack(spacing: Layout.cardGap) {
+            switch record.displayState {
+            case .loading:
+                ProviderLoadingView(descriptor: descriptor)
+            case .notConnected(let hint):
+                NotConnectedView(descriptor: descriptor, hint: hint, openSettings: openSettings)
+            case .error(let error):
+                ProviderErrorView(descriptor: descriptor, error: error, retry: retry)
+            case .data:
+                if let snapshot = record.snapshot {
+                    cards(for: snapshot)
+                }
             }
+            // The cost is saved on this Mac, so it shows without the provider too.
+            if record.snapshot == nil || !isShowingCards {
+                costCard
+            }
+        }
+    }
+
+    private var isShowingCards: Bool {
+        if case .data = record.displayState { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private var costCard: some View {
+        if let costs = accountCosts.costs, let key = accountCosts.keys[descriptor.id] {
+            AccountCostCard(costs: costs, key: key)
         }
     }
 
@@ -44,6 +63,7 @@ struct ProviderDetailView: View {
                     showPaceMarker: settings.showPaceMarker
                 )
             }
+            costCard
             if !snapshot.accountUsages.isEmpty {
                 AccountUsageCard(accounts: snapshot.accountUsages, direction: settings.gaugeDirection)
             }

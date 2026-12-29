@@ -18,6 +18,8 @@ struct ProviderOverviewRail: View {
     let settings: SettingsStore
     let select: (ProviderID) -> Void
 
+    @AppStorage(AccountCostStore.periodKey) private var period = CostPeriod.week
+
     var body: some View {
         let badges = ProviderBrandBadge.accountBadges(for: providers)
         VStack(alignment: .leading, spacing: Layout.cardGap) {
@@ -38,12 +40,18 @@ struct ProviderOverviewRail: View {
                             direction: settings.gaugeDirection,
                             showPaceMarker: settings.showPaceMarker,
                             isSelected: id == selection,
+                            cost: cost(of: id),
                             select: { select(id) }
                         )
                     }
                 }
             }
         }
+    }
+
+    private func cost(of id: ProviderID) -> String? {
+        guard let costs = environment.accountCosts.costs, let key = environment.accountCosts.keys[id] else { return nil }
+        return Formatters.groupedMoney(costs.cost(of: key, in: period).total)
     }
 
     /// Groups providers by family while preserving their canonical order.
@@ -90,6 +98,8 @@ private struct ProviderOverviewRow: View {
     let direction: SettingsStore.GaugeDirection
     let showPaceMarker: Bool
     let isSelected: Bool
+    /// What the account cost in the chosen period; nil when nothing is saved for it.
+    let cost: String?
     let select: () -> Void
 
     @State private var isHovered = false
@@ -112,6 +122,16 @@ private struct ProviderOverviewRow: View {
                             .font(Typo.footer)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    }
+
+                    if let cost {
+                        Text(cost)
+                            .font(Typo.captionValue)
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                            .contentTransition(.numericText())
+                            .animation(Motion.numberTick, value: cost)
+                            .accessibilityLabel("AI cost \(cost)")
                     }
                 }
 

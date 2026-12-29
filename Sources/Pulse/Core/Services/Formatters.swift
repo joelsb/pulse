@@ -33,6 +33,11 @@ enum Formatters {
         String(format: "$%.2f", value)
     }
 
+    /// "$1,940.52" for totals that reach thousands.
+    static func groupedMoney(_ value: Double) -> String {
+        "$" + value.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "en_US")))
+    }
+
     // MARK: - Bytes
 
     /// "12.4 GB", "870 MB" — base-1000 like the rest of macOS (Finder, Activity
