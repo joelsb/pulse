@@ -451,7 +451,8 @@ final class LoopbackCallbackListener: @unchecked Sendable {
     private static func handle(connection: NWConnection, box: ResolveBox) {
         connection.start(queue: .global())
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
-            defer { connection.cancel() }
+            // Every path answers through `respond`, which closes the connection once the
+            // page is sent. Cancelling here as well drops the page.
             guard let data,
                   let text = String(data: data, encoding: .utf8),
                   let requestLine = text.split(separator: "\r\n", maxSplits: 1).first,
