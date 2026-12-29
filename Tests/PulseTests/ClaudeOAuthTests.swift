@@ -277,7 +277,8 @@ struct LoopbackCallbackListenerTests {
         // Give the listener a moment to bind before the request lands.
         try await Task.sleep(for: .milliseconds(200))
         let url = URL(string: "http://localhost:\(port)/callback?code=abc&state=xyz")!
-        _ = try await URLSession.shared.data(from: url)
+        let (page, _) = try await URLSession.shared.data(from: url)
+        #expect(String(decoding: page, as: UTF8.self).contains("<h2>Signed in</h2>"))
         let result = try await callback
         #expect(result.code == "abc")
         #expect(result.state == "xyz")
