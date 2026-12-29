@@ -240,7 +240,7 @@ fi
 # ---------------------------------------------------------------- 3. assemble bundle
 
 step "assembling ${APP_BUNDLE#"$REPO_ROOT"/}"
-rm -rf "dist/${APP_NAME}.app"   # APPROVED: this repo's own build output, rebuilt just below (cwd is REPO_ROOT)
+rm -rf "dist/${APP_NAME}.app"   # literal dist/ path: cwd is REPO_ROOT
 mkdir -p "${CONTENTS}/MacOS" "${CONTENTS}/Resources"
 
 cp "$BINARY_PATH" "${CONTENTS}/MacOS/${APP_NAME}"
