@@ -96,6 +96,12 @@ struct PanelRootView: View {
                         onWidthChange(width)
                     }
                     .background(keyboardShortcuts)
+                    .task {
+                        while !Task.isCancelled {
+                            await environment.reloadAccountCosts()
+                            try? await Task.sleep(for: .seconds(60))
+                        }
+                    }
                     .transition(panelTransition)
             } else {
                 Color.clear.frame(width: contentWidth, height: 1)
@@ -278,6 +284,7 @@ struct PanelRootView: View {
                         descriptor: environment.displayDescriptor(for: selection),
                         record: store.record(for: selection),
                         settings: settings,
+                        accountCosts: environment.accountCosts,
                         retry: { environment.scheduler.refreshAll() },
                         openSettings: onOpenSettings
                     )
@@ -304,6 +311,7 @@ struct PanelRootView: View {
                 descriptor: environment.displayDescriptor(for: selection),
                 record: store.record(for: selection),
                 settings: settings,
+                accountCosts: environment.accountCosts,
                 retry: { environment.scheduler.refreshAll() },
                 openSettings: onOpenSettings
             )

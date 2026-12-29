@@ -84,7 +84,7 @@ struct GrokProviderTests {
         #expect(snapshot.primary == nil)
         #expect(snapshot.secondary?.title == "Weekly")
         #expect(snapshot.secondary?.utilization == 34.5)
-        #expect(snapshot.secondary?.windowDuration == 7 * 24 * 3600)
+        #expect(snapshot.secondary?.windowDuration == 604800)
         #expect(snapshot.secondary?.resetsAt != nil)
     }
 

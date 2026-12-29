@@ -24,6 +24,8 @@ final class AppEnvironment {
     let geminiAccounts: GeminiAccounts
     /// Names Joel gives his Claude and Codex accounts (JSB-112).
     let accountNames = AccountNames()
+    /// Saved AI cost per account (JSB-239), written by `scripts/account-cost.py`.
+    let accountCosts = AccountCostStore()
     /// The Mac's own Claude Code account uuid, read once at launch.
     private let primaryClaudeUUID: String?
     /// On-demand per-project/session analytics for the breakdown window. Shares
@@ -144,12 +146,35 @@ final class AppEnvironment {
         if let primaryGemini = try? await GeminiAuth().primaryEmail() {
             accountNames.bind(.gemini, accountID: primaryGemini.lowercased())
         }
-        // The first Codex row is served by Pulse's own grant when it has one,
-        // else by the Codex CLI's login (`CodexProvider.loadCandidates`).
-        let primaryCodex = await codexOAuthStore.hasGrant()
+        accountNames.bind(.codex, accountID: await primaryCodexAccountID())
+    }
+
+    /// The first Codex row is served by Pulse's own grant when it has one,
+    /// else by the Codex CLI's login (`CodexProvider.loadCandidates`).
+    private func primaryCodexAccountID() async -> String? {
+        await codexOAuthStore.hasGrant()
             ? await codexOAuthStore.storedAccountID()
             : (try? CodexAuth.load(from: CodexAuth.defaultFileURL))?.accountID
-        accountNames.bind(.codex, accountID: primaryCodex)
+    }
+
+    /// Reads the saved costs and matches each row to its pi key by login.
+    func reloadAccountCosts() async {
+        var claude: [ProviderID: String] = [:]
+        claude[.claude] = primaryClaudeUUID
+        for entry in await claudeAccounts.entries() {
+            claude[.claudeConnected(uuid: entry.uuid)] = entry.uuid
+        }
+        var codex: [ProviderID: String] = [:]
+        codex[.codex] = await primaryCodexAccountID()
+        for entry in await codexAccounts.entries() {
+            codex[.codexAccount(slot: entry.slot)] = entry.accountID
+        }
+        accountCosts.update(costs: AccountCosts.load(), keys: AccountCosts.keys(
+            claude: claude,
+            codex: codex,
+            claudeKeys: PiAccountResolver.lastKnownAccounts(),
+            codexKeys: PiAccountResolver.codexAccountIDs()
+        ))
     }
 
     func descriptor(for id: ProviderID) -> ProviderDescriptor {

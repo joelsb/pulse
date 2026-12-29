@@ -208,6 +208,25 @@ actor PiAccountResolver {
         return OpenAICodexCredential(accessToken: access, expiresAt: expires, accountID: entry["accountId"] as? String)
     }
 
+    /// pi key -> Anthropic account uuid as last resolved, also while a token
+    /// is expired. No network: the Claude providers keep this file current.
+    static func lastKnownAccounts(cacheName: String = "pi-accounts-v1") -> [String: String] {
+        let file = AppPaths.cacheDirectory.appendingPathComponent("\(cacheName).json")
+        let entries = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) }
+        return entries?.mapValues(\.accountUUID) ?? [:]
+    }
+
+    /// pi's `openai-codex`, `openai-codex-2`, … -> ChatGPT account id.
+    static func codexAccountIDs(
+        _ url: URL = AppPaths.home.appendingPathComponent(".pi/agent/auth.json")
+    ) -> [String: String] {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [:] }
+        return root.filter { $0.key == "openai-codex" || $0.key.hasPrefix("openai-codex-") }
+            .compactMapValues { ($0 as? [String: Any])?["accountId"] as? String }
+    }
+
     // MARK: - Cache
 
     private func loadCacheIfNeeded() {

@@ -18,6 +18,8 @@ struct ProviderOverviewRail: View {
     let settings: SettingsStore
     let select: (ProviderID) -> Void
 
+    @AppStorage(AccountCostStore.periodKey) private var period = CostPeriod.week
+
     var body: some View {
         let badges = ProviderBrandBadge.accountBadges(for: providers)
         VStack(alignment: .leading, spacing: Layout.cardGap) {
@@ -38,6 +40,7 @@ struct ProviderOverviewRail: View {
                             direction: settings.gaugeDirection,
                             showPaceMarker: settings.showPaceMarker,
                             isSelected: id == selection,
+                            cost: cost(of: id),
                             select: { select(id) }
                         )
                     }
@@ -46,8 +49,14 @@ struct ProviderOverviewRail: View {
         }
     }
 
+    private func cost(of id: ProviderID) -> String? {
+        guard let costs = environment.accountCosts.costs, let key = environment.accountCosts.keys[id] else { return nil }
+        return Formatters.groupedMoney(costs.cost(of: key, in: period).total)
+    }
+
     /// Groups providers by family while preserving their canonical order.
-    static func grouped(_ providers: [ProviderID]) -> [Group] {
+    /// `nonisolated`: `View` makes statics main-actor bound, and an off-main caller then traps in the closure below.
+    nonisolated static func grouped(_ providers: [ProviderID]) -> [Group] {
         var order: [String] = []
         var buckets: [String: [ProviderID]] = [:]
         for id in providers {
@@ -61,7 +70,7 @@ struct ProviderOverviewRail: View {
         return order.map { Group(title: $0, providers: buckets[$0] ?? []) }
     }
 
-    static func familyName(for id: ProviderID) -> String {
+    nonisolated static func familyName(for id: ProviderID) -> String {
         if id.isClaudeAccount || id.isClaudeConnected { return "Claude" }
         if id.isCodexFamily { return "Codex" }
         if id.isGeminiFamily { return "Antigravity" }
@@ -73,7 +82,7 @@ struct ProviderOverviewRail: View {
         }
     }
 
-    static func paceMarker(
+    nonisolated static func paceMarker(
         for window: LimitWindow,
         showPaceMarker: Bool,
         now: Date = .now
@@ -90,6 +99,8 @@ private struct ProviderOverviewRow: View {
     let direction: SettingsStore.GaugeDirection
     let showPaceMarker: Bool
     let isSelected: Bool
+    /// What the account cost in the chosen period; nil when nothing is saved for it.
+    let cost: String?
     let select: () -> Void
 
     @State private var isHovered = false
@@ -112,6 +123,16 @@ private struct ProviderOverviewRow: View {
                             .font(Typo.footer)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    }
+
+                    if let cost {
+                        Text(cost)
+                            .font(Typo.captionValue)
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                            .contentTransition(.numericText())
+                            .animation(Motion.numberTick, value: cost)
+                            .accessibilityLabel("AI cost \(cost)")
                     }
                 }
 

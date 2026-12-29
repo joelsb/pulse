@@ -465,7 +465,7 @@ struct CodexAccountMenuBarTests {
         #expect(id.isCodexAccount)
         #expect(!id.isClaudeAccount)
         #expect(ProviderRegistry.ordered(claudeAccounts: [.claudeAccount(suffix: "work")], codexAccounts: [id]) == [
-            .claude, .claudeAccount(suffix: "work"), .codex, id, .cursor, .copilot, .gemini,
+            .claude, .claudeAccount(suffix: "work"), .codex, id, .cursor, .copilot, .gemini, .grok,
         ])
 
         let providers = CodexAccountProvider.make(entries: CodexAccountIndex(defaults: fixture.defaults).load(), accounts: accounts)
