@@ -55,7 +55,8 @@ struct ProviderOverviewRail: View {
     }
 
     /// Groups providers by family while preserving their canonical order.
-    static func grouped(_ providers: [ProviderID]) -> [Group] {
+    /// `nonisolated`: `View` makes statics main-actor bound, and an off-main caller then traps in the closure below.
+    nonisolated static func grouped(_ providers: [ProviderID]) -> [Group] {
         var order: [String] = []
         var buckets: [String: [ProviderID]] = [:]
         for id in providers {
@@ -69,7 +70,7 @@ struct ProviderOverviewRail: View {
         return order.map { Group(title: $0, providers: buckets[$0] ?? []) }
     }
 
-    static func familyName(for id: ProviderID) -> String {
+    nonisolated static func familyName(for id: ProviderID) -> String {
         if id.isClaudeAccount || id.isClaudeConnected { return "Claude" }
         if id.isCodexFamily { return "Codex" }
         if id.isGeminiFamily { return "Antigravity" }
@@ -81,7 +82,7 @@ struct ProviderOverviewRail: View {
         }
     }
 
-    static func paceMarker(
+    nonisolated static func paceMarker(
         for window: LimitWindow,
         showPaceMarker: Bool,
         now: Date = .now

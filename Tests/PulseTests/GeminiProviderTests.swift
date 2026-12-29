@@ -517,10 +517,10 @@ struct GeminiFetchTests {
         let snapshot = try await provider.fetch()
         #expect(snapshot.primary?.title == "5-Hour Session")
         #expect(snapshot.primary?.utilization == 49)
-        #expect(snapshot.primary?.windowDuration == 5 * 3600)
+        #expect(snapshot.primary?.windowDuration == 18000)
         #expect(snapshot.secondary?.title == "Weekly")
         #expect(snapshot.secondary?.utilization == 18)
-        #expect(snapshot.secondary?.windowDuration == 7 * 24 * 3600)
+        #expect(snapshot.secondary?.windowDuration == 604800)
         #expect(snapshot.secondary?.resetsAt != nil)
         let claudeWeekly = snapshot.extraWindows.first { $0.id == "summary.claude-and-gpt-models.weekly" }
         #expect(claudeWeekly?.utilization == 0)
